@@ -1,0 +1,600 @@
+// Экраны: главный, упражнение, итог и шторки. Данные и правила лежат в plan.js и logic.js.
+import { DAYS, DAY_IDS, EX, FIND, GROUPS, TYPES } from './plan.js';
+import { TICK, grown, key, mondayOf, options, planType, shift, sid, status, step, suggest, summary, today, weekType, weekday, workout } from './logic.js';
+import { copyFile, data, loadCopy, save } from './store.js';
+
+const $ = s => document.querySelector(s);
+const app = $('#app'), sheet = $('#sheet');
+const still = matchMedia('(prefers-reduced-motion: reduce)');
+const local = ['localhost', '127.0.0.1'].includes(location.hostname);
+const param = new URLSearchParams(location.search);
+const now = () => new Date((local && param.get('now')) || Date.now()); // ?now=2026-12-14T19:00 для проверки на компьютере
+
+// --- мелочи ---
+
+const kg = v => String(v).replace('.', ',');
+const big = v => String(Math.round(v)).replace(/\B(?=(\d{3})+$)/g, ' ');
+const plural = (n, one, few, many) => (n % 100 > 4 && n % 100 < 21 ? many : n % 10 === 1 ? one : n % 10 > 1 && n % 10 < 5 ? few : many);
+const times = n => plural(n, 'раз', 'раза', 'раз');
+const lower = s => (s[0] === '«' ? s : s[0].toLowerCase() + s.slice(1));
+const MONTHS = ['января', 'февраля', 'марта', 'апреля', 'мая', 'июня', 'июля', 'августа', 'сентября', 'октября', 'ноября', 'декабря'];
+const SHORT = ['янв', 'фев', 'мар', 'апр', 'мая', 'июн', 'июл', 'авг', 'сен', 'окт', 'ноя', 'дек'];
+const dm = (k, names = MONTHS) => `${+k.slice(8)} ${names[k.slice(5, 7) - 1]}`;
+const span = (a, b = shift(a, 6)) => (a.slice(5, 7) === b.slice(5, 7) ? `${+a.slice(8)}–${dm(b)}` : `${dm(a, SHORT)} – ${dm(b, SHORT)}`);
+// предлог не остаётся в конце строки
+const name = id => EX[id].name.replace(/(^| )(в|на|с|к|из|за) /gi, '$1$2\u00a0');
+const img = (id, f = 'start') => `img/exercises/${id}-${f}.webp`;
+
+const ICON = {
+  back: '<path d="M12.5 4 6.5 10l6 6"/>',
+  fwd: '<path d="m7.5 4 6 6-6 6"/>',
+  minus: '<path d="M4 10h12"/>',
+  plus: '<path d="M4 10h12M10 4v12"/>',
+  more: '<path d="M4 10h.01M10 10h.01M16 10h.01" stroke-width="3.4"/>',
+  play: '<path d="M6 4v12l9.5-6z"/>',
+  swap: '<path d="M4 7h11l-3-3M16 13H5l3 3"/>',
+  video: '<rect x="2.5" y="4" width="15" height="12" rx="3.5"/><path d="m8.7 7.7 3.8 2.3-3.8 2.3z"/>',
+  later: '<path d="M10 3v10M5.500 9 10 13.500 14.500 9M4 17h12"/>',
+  stop: '<path d="m4 10.500 4 4 8-9"/>',
+  save: '<path d="M10 3v10M6 9.500l4 4 4-4M3.500 13v3.500h13V13"/>',
+  load: '<path d="M10 13.500v-10M6 7l4-4 4 4M3.500 13v3.500h13V13"/>',
+  home: '<path d="M3.500 9 10 3.500 16.500 9v7.500h-13z"/>',
+};
+const icon = (n, size = 20) => `<svg width="${size}" height="${size}" viewBox="0 0 20 20" aria-hidden="true">${ICON[n]}</svg>`;
+
+const rgb = hex => [1, 3, 5].map(i => parseInt(hex.slice(i, i + 2), 16));
+const mix = (a, b, k) => `rgb(${rgb(a).map((v, i) => Math.round(v * (1 - k) + rgb(b)[i] * k)).join(' ')})`;
+/** Красит экран в цвет группы мышц. */
+function paint(group) {
+  const { color: c, ink } = GROUPS[group], bg = '#0b0b0e';
+  const vars = { '--c': c, '--c2': mix(c, bg, 0.16), '--c3': mix(c, bg, 0.6), '--dim': mix(c, bg, 0.78), '--soft': mix(c, '#ffffff', 0.42), '--ink': ink };
+  for (const [k, v] of Object.entries(vars)) document.documentElement.style.setProperty(k, v);
+}
+
+let toastTimer;
+function toast(text) {
+  const t = $('#toast');
+  t.textContent = text;
+  t.classList.add('on');
+  clearTimeout(toastTimer);
+  toastTimer = setTimeout(() => t.classList.remove('on'), 3400);
+}
+
+// --- где мы. Под упражнением и итогом в истории всегда лежит главный, туда и ведёт «назад» ---
+
+const ui = { view: 'home', week: '', day: '', slot: 0, set: 0, pick: false, draft: {} };
+const items = () => workout(data, ui.week, ui.day);
+const item = () => items().find(x => x.slot === ui.slot);
+
+function show(view, change = {}, how = 'push') {
+  const state = { view, week: change.week ?? ui.week, day: change.day ?? ui.day, slot: change.slot ?? ui.slot };
+  const draw = () => {
+    Object.assign(ui, { view, pick: false }, change);
+    ({ home, ex, fin })[view]();
+    if (how !== 'keep') scrollTo(0, 0);
+  };
+  if (how === 'push') history.pushState(state, '');
+  if (how === 'replace') history.replaceState(state, '');
+  if (document.startViewTransition && !still.matches && how !== 'keep' && app.firstChild) {
+    const t = document.startViewTransition(draw);
+    t.ready.catch(() => {});
+    t.finished.catch(() => {});
+  } else draw();
+}
+const firstOpen = (week, day, slot) => Math.max(0, workout(data, week, day).find(x => x.slot === slot)?.list.indexOf(null) ?? 0);
+const open = (slot, how) => show('ex', { slot, set: firstOpen(ui.week, ui.day, slot) }, how);
+const goHome = ({ week, day }) => show('home', { week, day }, 'replace');
+
+addEventListener('popstate', e => {
+  if (sheet.open) sheet.close();
+  const { view = 'home', week = ui.week, day = ui.day, slot = 0 } = e.state || {};
+  show(view, { week, day, slot, set: firstOpen(week, day, slot) }, 'none');
+});
+
+// --- запись ---
+
+const session = () => (data.sessions[sid(ui.week, ui.day)] ??= { slots: {} });
+const draftKey = x => `${sid(ui.week, ui.day)}.${x.slot}.${x.id}`;
+
+let asked = false;
+function keep() {
+  const k = sid(ui.week, ui.day), s = data.sessions[k];
+  if (s) {
+    for (const [i, slot] of Object.entries(s.slots)) if (!slot.sets.some(Boolean)) delete s.slots[i];
+    if (!Object.keys(s.slots).length && !s.order) delete data.sessions[k];
+  }
+  if (!save()) toast('Телефон не даёт сохранить запись. Проверь, не открыта ли страница в режиме инкогнито');
+  if (!asked) {
+    asked = true;
+    navigator.storage?.persist?.().catch(() => {});
+  }
+}
+function put(x, i, value) {
+  const slot = (session().slots[x.slot] ??= { id: x.id, sets: Array(x.sets).fill(null) });
+  while (slot.sets.length < x.sets) slot.sets.push(null);
+  slot.sets[i] = value;
+  // следующий подход берёт вес из последнего сделанного, а не из старой правки
+  if (value && ui.draft[draftKey(x)]) delete ui.draft[draftKey(x)].w;
+}
+
+/** Вес и повторы подхода: записанные, исправленные сейчас или предложенные. */
+function values(x, i, hint) {
+  if (x.list[i]) return { w: x.list[i][0], r: x.list[i][1] };
+  const d = ui.draft[draftKey(x)] || {};
+  return { w: d.w ?? x.list.filter(Boolean).at(-1)?.[0] ?? hint.w, r: d.r?.[i] ?? hint.reps[i] ?? hint.reps.at(-1) };
+}
+function change(x, i, hint, next) {
+  const v = { ...values(x, i, hint), ...next };
+  if (x.list[i]) {
+    put(x, i, [v.w, v.r]);
+    keep();
+    return;
+  }
+  const d = (ui.draft[draftKey(x)] ??= {});
+  if ('w' in next) d.w = next.w;
+  if ('r' in next) (d.r ??= {})[i] = next.r;
+}
+
+// --- главный ---
+
+const standalone = matchMedia('(display-mode: standalone)').matches || navigator.standalone === true;
+const ios = /iPhone|iPad|iPod/.test(navigator.userAgent) || (navigator.maxTouchPoints > 1 && /Macintosh/.test(navigator.userAgent));
+let install = null;
+addEventListener('beforeinstallprompt', e => {
+  e.preventDefault();
+  install = e;
+  if (ui.view === 'home') home();
+});
+function flag(k, v) {
+  try {
+    return v === undefined ? localStorage.getItem(`podhod.${k}`) : localStorage.setItem(`podhod.${k}`, v);
+  } catch {
+    return null;
+  }
+}
+
+function note() {
+  if (!standalone && !flag('hint') && (ios || install)) {
+    return ios
+      ? '<div class="note"><b>Сначала добавь на экран «Домой»</b>Нажми «Поделиться», потом «На экран Домой», и открывай «Подход» оттуда. Записи из браузера туда не перейдут.<div><button class="pill" data-do="hint">Понятно</button></div></div>'
+      : '<div class="note"><b>Установи на телефон</b>Будет открываться как приложение и работать без интернета.<div><button class="pill" data-do="install">Установить</button><button class="pill" data-do="hint">Не сейчас</button></div></div>';
+  }
+  const first = Object.keys(data.sessions).sort()[0]?.slice(0, 10), month = shift(key(now()), -30);
+  if (first && first < month && (flag('copy') || '') < month) {
+    return '<div class="note"><b>Сохрани копию записей</b>Они лежат только в этом телефоне. Копия пригодится, если потеряешь или сменишь его.<div><button class="pill" data-do="copy">Сохранить копию</button></div></div>';
+  }
+  return '';
+}
+
+const ON = { mon: 'в понедельник', wed: 'в среду', fri: 'в пятницу' };
+const trains = wd => Object.values(DAYS).some(d => d.at === wd);
+/** Строка над названием: когда эта тренировка и что с ней. */
+function when(list) {
+  const { week, day } = ui, t = now(), here = mondayOf(t), st = status(data, week, day);
+  const must = list.filter(x => !x.extra);
+  if (st === 'done') return 'Сделано';
+  if (st === 'part') return `Сделано ${must.filter(x => x.full).length} из ${must.length}`;
+  if (day === 'extra') return 'По желанию, если ничего не пропущено';
+  const date = shift(week, DAYS[day].at), diff = Math.round((new Date(date) - new Date(key(t))) / 864e5);
+  if (diff === 0) return 'Сегодня';
+  if (diff < 0) {
+    if (week !== here || !Object.keys(data.sessions).length) return 'Не записана';
+    return trains(weekday(t)) ? 'Пропущена' : 'Пропущена, можно сделать сегодня';
+  }
+  const word = diff === 1 ? 'завтра' : diff < 7 ? ON[day] : `${ON[day]}, ${dm(date)}`;
+  const next = today(data, t);
+  return !trains(weekday(t)) && next.day === day && next.week === week ? `Сегодня отдых, следующая ${word}` : word[0].toUpperCase() + word.slice(1);
+}
+
+function home() {
+  const { week, day } = ui, list = items(), type = planType(week, day), hero = DAYS[day].hero[type];
+  const t = now(), any = Object.keys(data.sessions).length;
+  paint(EX[hero].group);
+  // полная точка: сделана, пустая: начата или пропущена
+  const mark = d => {
+    const s = status(data, week, d);
+    if (s === 'done') return '<i></i>';
+    const past = any && week === mondayOf(t) && DAYS[d].at !== null && DAYS[d].at < weekday(t);
+    return s === 'part' || past ? '<i class="hollow"></i>' : '';
+  };
+  const right = x => {
+    const body = EX[x.id].kind === 'body';
+    if (x.done && !x.full) return `${x.done} из ${x.sets}`;
+    if (x.full) return `${body ? 'готово' : `${kg(x.list.filter(Boolean).at(-1)[0])} кг`}${icon('stop', 17)}`;
+    return body ? '' : `${kg(suggest(data, week, day, x).w)} кг`;
+  };
+  app.innerHTML = `<div class="home">
+    <div class="glow"></div>
+    <div class="bar">
+      <div class="tabs" role="group" aria-label="Тренировка">${DAY_IDS.map(d => `<button data-day="${d}" aria-pressed="${d === day}" aria-label="${DAYS[d].name}: ${lower(DAYS[d].title)}">${DAYS[d].tab}${mark(d)}</button>`).join('')}</div>
+      <button class="round" data-do="menu" aria-label="Записи и копия">${icon('more')}</button>
+    </div>
+    <div class="hero"><img src="${img(hero)}" alt=""></div>
+    <div class="head">
+      <p class="when">${when(list)}</p>
+      <h1>${DAYS[day].title.replace(" и ", " и\u00a0")}</h1>
+      <div class="week"><button data-week="-7" aria-label="Прошлая неделя">${icon('back')}</button><span>${span(week)}, ${TYPES[weekType(week)].name} неделя</span><button data-week="7" aria-label="Следующая неделя">${icon('fwd')}</button></div>
+    </div>
+    ${note()}
+    <ul class="list">${list.map(x => `<li><button class="item${x.full ? ' full' : ''}" data-open="${x.slot}">
+      <span class="thumb" style="background:${GROUPS[EX[x.id].group].color}"><img src="${img(x.id)}" alt=""></span>
+      <span><b>${name(x.id)}</b><small>${x.sets} по ${x.lo}–${x.hi}${x.extra ? ', если есть время' : ''}</small></span>
+      <span class="w">${right(x)}</span></button></li>`).join('')}</ul>
+  </div>
+  <div class="foot"><button class="go" data-do="start">${{ none: 'Начать', part: 'Продолжить', done: 'Итог тренировки' }[status(data, week, day)]}</button></div>`;
+}
+
+// --- упражнение ---
+
+// px на деление, рисовать каждое line-е деление, подписывать каждое mark-е
+const DIAL = { bar: { px: 15, line: 1, mark: 4 }, machine: { px: 8, line: 2, mark: 10 }, db: { px: 10, line: 2, mark: 10 } };
+function dialHtml(kind, max) {
+  const { px, line, mark } = DIAL[kind], n = Math.round(max / TICK[kind]);
+  let s = '';
+  for (let i = 0; i <= n; i += line) {
+    const left = `left:${i * px}px`;
+    s += i % mark ? `<span class="s" style="${left}"></span>` : `<span style="${left}"></span><em style="${left}">${kg(i * TICK[kind])}</em>`;
+  }
+  return `<div style="width:${n * px}px"><b>${s}</b></div>`;
+}
+
+/** Строка под весом: что было в прошлый раз или что будет в следующий. */
+function hintText(x, hint) {
+  const e = EX[x.id], body = e.kind === 'body', one = e.kind === 'db' ? 'Вес одной гантели. ' : '';
+  const up = grown(x);
+  if (up !== null) return body ? 'Все повторы сделаны, в следующий раз на один больше' : `Все повторы сделаны, в следующий раз ${kg(up)} кг`;
+  if (hint.why === 'first') return body ? 'Первый раз: делай, пока останется сил ещё на 1–2 повтора' : `${one}Первый раз: выбери вес, с которым останется сил ещё на 1–2 повтора`;
+  if (hint.why === 'calc') return `${one}Вес посчитан по прошлым записям, поправь, если не подходит`;
+  let last = null;
+  const was = hint.prev.map(([w, r]) => {
+    const t = body || w === last ? r : `${kg(w)} × ${r}`;
+    last = w;
+    return t;
+  }).join(', ');
+  return `В прошлый раз ${was}${hint.why === 'up' ? (body ? '. Теперь на один повтор больше' : `. Теперь +${kg(e.inc)} кг`) : ''}`;
+}
+
+let x, hint; // открытое упражнение и что для него предложено
+const LEGS = ['quads', 'glutes', 'hamstrings', 'calves'];
+const limit = e => (LEGS.includes(e.group) ? 400 : e.kind === 'db' ? 80 : 250);
+
+function ex() {
+  x = item();
+  hint = suggest(data, ui.week, ui.day, x);
+  const e = EX[x.id], list = items(), body = e.kind === 'body';
+  paint(e.group);
+  app.innerHTML = `<div class="ex">
+    <div class="glow"></div>
+    <header><button class="round" data-do="back" aria-label="К списку">${icon('back')}</button>
+      <div><h1>${name(x.id)}</h1><small>${x.extra ? 'Если есть время' : `${list.findIndex(i => i.slot === x.slot) + 1} из ${list.length - 1}`}, по ${x.lo}–${x.hi} раз</small></div>
+      <button class="round" data-do="more" aria-label="Заменить, видео и другое">${icon('more')}</button></header>
+    <button class="fig" data-do="move" aria-label="Показать движение"><img class="a" src="${img(x.id)}" alt=""><img class="b" src="${img(x.id, 'end')}" alt=""><span class="round play">${icon('play', 18)}</span></button>
+    <div class="num"><button class="round" data-add="-1" aria-label="${body ? 'Меньше повторов' : 'Меньше вес'}">${icon('minus')}</button><p id="num" aria-live="polite"></p><button class="round" data-add="1" aria-label="${body ? 'Больше повторов' : 'Больше вес'}">${icon('plus')}</button></div>
+    ${body ? '' : `<div class="scale"><i class="pin"></i><div class="dial" id="dial" tabindex="-1" aria-hidden="true">${dialHtml(e.kind, limit(e))}</div></div>`}
+    <p class="prev" id="prev"></p>
+    <div class="sets${x.sets > 3 ? ' many' : ''}${body ? ' body' : ''}" id="sets"></div>
+    <button class="quiet" id="quiet"></button>
+    <button class="go" id="go"></button>
+  </div>`;
+  if (!body) dial($('#dial'), e.kind);
+  refresh();
+  if (!still.matches) {
+    const fig = $('.fig');
+    Promise.all([...fig.querySelectorAll('img')].map(i => i.decode())).then(() => fig.isConnected && run(fig)).catch(() => {});
+  }
+  const then = next(list);
+  if (then) for (const f of ['start', 'end']) new Image().src = img(then.id, f);
+}
+
+function run(fig) {
+  fig.classList.remove('run');
+  void fig.offsetWidth;
+  fig.classList.add('run');
+}
+
+/** Следующее незаконченное: дальше по списку, потом пропущенные, в конце то, что по желанию. */
+function next(list) {
+  const i = list.findIndex(a => a.slot === ui.slot);
+  const rest = [...list.slice(i + 1), ...list.slice(0, i)].filter(a => !a.full);
+  return rest.find(a => !a.extra) || rest[0];
+}
+
+let moving = false; // шкалу двигает приложение, а не палец
+function dial(el, kind) {
+  const { px } = DIAL[kind], max = limit(EX[x.id]);
+  let timer;
+  const stop = () => { moving = false; };
+  el.addEventListener('pointerdown', stop, { passive: true });
+  el.addEventListener('touchstart', stop, { passive: true });
+  el.addEventListener('wheel', stop, { passive: true });
+  el.addEventListener('scroll', () => {
+    clearTimeout(timer);
+    timer = setTimeout(() => {
+      if (moving) return stop();
+      const to = Math.round(el.scrollLeft / px) * px;
+      if (Math.abs(el.scrollLeft - to) > 0.6) el.scrollTo({ left: to, behavior: still.matches ? 'auto' : 'smooth' });
+    }, 130);
+    if (moving) return;
+    const w = Math.min(max, Math.max(0, Math.round(el.scrollLeft / px) * TICK[kind]));
+    if (w === values(x, ui.set, hint).w) return;
+    change(x, ui.set, hint, { w });
+    x = item();
+    refresh(false);
+  }, { passive: true });
+}
+function aim(w) {
+  const el = $('#dial'), kind = EX[x.id].kind;
+  if (!el) return;
+  const to = (w / TICK[kind]) * DIAL[kind].px;
+  if (Math.abs(el.scrollLeft - to) < 0.6) return;
+  moving = true;
+  el.scrollLeft = to;
+}
+
+/** Обновляет цифры, подходы и кнопки. turn: повернуть шкалу на новый вес. */
+function refresh(turn = true) {
+  const body = EX[x.id].kind === 'body', v = values(x, ui.set, hint), n = $('#num');
+  n.innerHTML = body ? `${v.r}<i>${times(v.r)}</i>` : `${kg(v.w)}<i>кг</i>`;
+  n.classList.toggle('long', !body && kg(v.w).length > 4);
+  if (turn) aim(v.w);
+  $('#prev').textContent = hintText(x, hint);
+  $('#sets').innerHTML = x.list.map((s, i) => {
+    const { r } = values(x, i, hint), cls = s ? ' ok' : '', label = `Подход ${i + 1}${s ? ', сделан' : ''}`;
+    const low = s && !body ? kg(s[0]) : times(r);
+    if (i !== ui.set) return `<button class="tile${cls}" data-set="${i}" aria-label="${label}">${r}<small>${low}</small></button>`;
+    if (body) return `<div class="tile now${cls}" role="group" aria-label="${label}">${r}<small>${low}</small></div>`;
+    return `<div class="tile now${cls}" role="group" aria-label="${label}"><button data-rep="-1" aria-label="Меньше повторов">${icon('minus', 18)}</button><span>${r}<small>${low}</small></span><button data-rep="1" aria-label="Больше повторов">${icon('plus', 18)}</button></div>`;
+  }).join('');
+  buttons();
+}
+
+function buttons() {
+  const list = items(), then = next(list), ready = list.every(a => a.full || a.extra), left = x.list.filter(s => !s).length;
+  const set = (id, what, text) => {
+    const b = $(id);
+    b.dataset.do = what;
+    b.textContent = text;
+    b.style.visibility = text ? '' : 'hidden';
+  };
+  if (!x.list[ui.set]) {
+    set('#go', 'done', 'Сделал');
+    set('#quiet', 'all', left > 1 ? 'Всё по плану' : '');
+    return;
+  }
+  if (left) set('#go', 'resume', `К подходу ${x.list.indexOf(null) + 1}`);
+  else if (ready || !then) set('#go', 'fin', 'Закончить тренировку');
+  else set('#go', 'next', `Дальше: ${lower(name(then.id))}`);
+  if (!left && ready && then && !ui.pick) set('#quiet', 'next', `Есть время: ${lower(name(then.id))}`);
+  else set('#quiet', 'undo', 'Отменить подход');
+}
+
+// --- итог ---
+
+function fin() {
+  const { week, day } = ui, s = summary(data, week, day), type = planType(week, day), diff = Math.round(s.kg - s.then);
+  paint(EX[DAYS[day].hero[type]].group);
+  const more = s.then && diff ? `<small>На ${big(Math.abs(diff))} кг ${diff > 0 ? 'больше' : 'меньше'}, чем в прошлый раз</small>` : '';
+  app.innerHTML = `<div class="fin"><div class="glow"></div>
+    <h1>Готово,<br>отдыхай</h1>
+    <p class="sub">${DAYS[day].title}, ${day === 'extra' ? span(week) : `${TYPES[type].name} неделя`}</p>
+    <dl><div><dt>${plural(s.sets, 'Подход', 'Подхода', 'Подходов')}</dt><dd>${s.sets}</dd></div>
+    <div><dt>Поднято</dt><dd>${s.kg >= 10000 ? `${kg((s.kg / 1000).toFixed(1))} т` : `${big(s.kg)} кг`}${more}</dd></div></dl>
+    ${s.up.length ? `<div class="up"><h2>В следующий раз прибавится вес</h2>${s.up.map(u => `<p>${name(u.id)}<span>${kg(u.w)} кг</span></p>`).join('')}</div>` : ''}
+    <div class="sp"></div><button class="go" data-do="back">На главный</button></div>`;
+}
+
+// --- шторки ---
+
+function drawer(html) {
+  sheet.innerHTML = `<div class="in">${html}<button class="go" data-do="close">Закрыть</button></div>`;
+  if (!sheet.open) sheet.showModal();
+  sheet.scrollTop = 0;
+}
+const act = (what, ic, title, sub, off = false) => `<button class="act" data-do="${what}"${off ? ' disabled' : ''}>${icon(ic, 22)}<span>${title}<small>${sub}</small></span></button>`;
+
+function more() {
+  const q = encodeURIComponent(`${FIND[x.id] || EX[x.id].name} техника`);
+  drawer(`<h2 id="sheet-title">${name(x.id)}</h2>
+    ${act('swap', 'swap', 'Заменить упражнение', x.done ? 'Сначала отмени сделанные подходы' : 'На другое для той же мышцы', x.done > 0)}
+    <a class="act" href="https://www.youtube.com/results?search_query=${q}" target="_blank" rel="noopener noreferrer">${icon('video', 22)}<span>Видео с техникой<small>Откроется поиск на YouTube, нужен интернет</small></span></a>
+    ${x.extra ? '' : act('later', 'later', 'Сделать позже', 'Если занято: упражнение уйдёт в конец списка', x.full)}
+    ${act('stop', 'stop', 'Закончить тренировку', 'Несделанное останется пустым', !items().some(i => i.done))}`);
+}
+function swap() {
+  const plan = DAYS[ui.day][x.type][x.slot].id;
+  drawer(`<h2 id="sheet-title">Чем заменить</h2><p>Замена запомнится и для следующих тренировок.</p>
+    ${options(items(), x).map(id => `<button class="item" data-swap="${id}"><span class="thumb" style="background:${GROUPS[EX[id].group].color}"><img src="${img(id)}" alt=""></span><span><b>${name(id)}</b>${id === plan ? '<small>Так в плане</small>' : ''}</span></button>`).join('')}`);
+}
+function menu() {
+  const n = Object.keys(data.sessions).filter(k => status(data, ...k.split('/')) !== 'none').length, copy = flag('copy');
+  drawer(`<h2 id="sheet-title">Записи</h2>
+    <p>${n ? `В этом телефоне ${n} ${plural(n, 'тренировка', 'тренировки', 'тренировок')}. ` : 'Пока пусто. '}Записи хранятся только здесь и никуда не отправляются.</p>
+    ${act('copy', 'save', 'Сохранить копию', copy ? `Последняя от ${dm(copy)}` : 'Файл, из которого всё можно вернуть', !n)}
+    ${act('load', 'load', 'Загрузить копию', 'Добавится к тому, что уже есть')}
+    ${standalone ? '' : act('howto', 'home', 'Поставить на телефон', 'Чтобы открывалось как приложение')}`);
+}
+function howto() {
+  drawer(`<h2 id="sheet-title">Поставить на телефон</h2>
+    <p><b>iPhone.</b> Открой эту страницу в Safari, нажми «Поделиться», потом «На экран Домой». Сделай это до первых записей: из Safari они в приложение не перейдут.</p>
+    <p><b>Android.</b> Открой в Chrome, нажми три точки и «Установить приложение» или «Добавить на главный экран».</p>
+    <p>После этого «Подход» работает и без интернета.</p>`);
+}
+
+async function saveCopy() {
+  const day = key(now()), file = copyFile(day);
+  let shared = false;
+  if (navigator.canShare?.({ files: [file] })) {
+    try {
+      await navigator.share({ files: [file] });
+      shared = true;
+    } catch (e) {
+      if (e.name === 'AbortError') return;
+    }
+  }
+  if (!shared) {
+    const a = document.createElement('a');
+    a.href = URL.createObjectURL(file);
+    a.download = file.name;
+    a.click();
+    setTimeout(() => URL.revokeObjectURL(a.href), 10000);
+  }
+  flag('copy', day);
+  if (sheet.open) sheet.close();
+  if (ui.view === 'home') home();
+  toast(shared ? 'Копия сохранена' : `Копия в загрузках: ${file.name}`);
+}
+function pickCopy() {
+  const input = document.createElement('input');
+  input.type = 'file';
+  input.accept = '.json,application/json';
+  input.hidden = true;
+  input.onchange = async () => {
+    try {
+      const n = await loadCopy(input.files[0]);
+      sheet.close();
+      goHome(today(data, now()));
+      toast(n ? `Добавлено: ${n} ${plural(n, 'тренировка', 'тренировки', 'тренировок')}` : 'Всё из копии уже есть в телефоне');
+    } catch {
+      sheet.close();
+      toast('Это не похоже на копию «Подхода»');
+    }
+    input.remove();
+  };
+  document.body.append(input); // без этого iPhone может потерять выбранный файл
+  input.click();
+}
+
+// --- нажатия ---
+
+const tick = () => navigator.vibrate?.(12);
+const DO = {
+  start() {
+    const list = items();
+    if (status(data, ui.week, ui.day) === 'done') return show('fin');
+    open((list.find(a => !a.full && !a.extra) || list[0]).slot);
+  },
+  menu, more, swap, howto,
+  back: () => history.back(),
+  move() {
+    const fig = $('.fig');
+    if (still.matches) fig.classList.toggle('show');
+    else run(fig);
+  },
+  done() {
+    const v = values(x, ui.set, hint);
+    put(x, ui.set, [v.w, v.r]);
+    keep();
+    tick();
+    x = item();
+    const i = x.list.indexOf(null);
+    if (i >= 0) ui.set = i;
+    ui.pick = false;
+    refresh();
+  },
+  all() {
+    const todo = x.list.map((s, i) => [i, values(x, i, hint)]).filter(([i]) => !x.list[i]);
+    for (const [i, v] of todo) put(x, i, [v.w, v.r]);
+    keep();
+    tick();
+    x = item();
+    ui.set = x.list.length - 1;
+    ui.pick = false;
+    refresh();
+  },
+  undo() {
+    const [w, r] = x.list[ui.set];
+    put(x, ui.set, null);
+    delete session().end;
+    keep();
+    x = item();
+    change(x, ui.set, hint, { w, r });
+    refresh();
+  },
+  resume() {
+    ui.set = x.list.indexOf(null);
+    ui.pick = false;
+    refresh();
+  },
+  next: () => open(next(items()).slot, 'replace'),
+  fin: () => show('fin', {}, 'replace'),
+  stop() {
+    sheet.close();
+    session().end = true;
+    keep();
+    show('fin', {}, 'replace');
+  },
+  later() {
+    const list = items(), tail = DAYS[ui.day][x.type].length - 1, then = next(list);
+    const order = list.map(a => a.slot).filter(a => a !== x.slot);
+    order.splice(order.indexOf(tail), 0, x.slot);
+    session().order = order;
+    keep();
+    sheet.close();
+    open(then.slot, 'replace');
+    toast('Перенесено в конец списка');
+  },
+  copy: saveCopy,
+  load: pickCopy,
+  close: () => sheet.close(),
+  hint() {
+    flag('hint', '1');
+    home();
+  },
+  async install() {
+    install.prompt();
+    const { outcome } = await install.userChoice;
+    install = null;
+    if (outcome === 'accepted') flag('hint', '1');
+    home();
+  },
+};
+
+function setSwap(id) {
+  const k = `${ui.day}.${x.type}.${x.slot}`;
+  if (id === DAYS[ui.day][x.type][x.slot].id) delete data.swaps[k];
+  else data.swaps[k] = id;
+  keep();
+  sheet.close();
+  open(x.slot, 'replace');
+}
+function add(by, reps) {
+  const v = values(x, ui.set, hint), e = EX[x.id];
+  if (reps || e.kind === 'body') change(x, ui.set, hint, { r: Math.min(99, Math.max(1, v.r + by)) });
+  else {
+    // с промежуточного веса шаг ведёт на ровный: 41 → 42,5
+    const s = step(x.id), n = v.w / s;
+    change(x, ui.set, hint, { w: Math.min(limit(e), Math.max(0, (by > 0 ? Math.floor(n + 1e-6) + 1 : Math.ceil(n - 1e-6) - 1) * s)) });
+  }
+  x = item();
+  refresh();
+}
+
+document.addEventListener('click', e => {
+  if (e.target === sheet) return sheet.close(); // мимо шторки
+  const d = e.target.closest('button')?.dataset;
+  if (!d) return;
+  if (d.do) DO[d.do]();
+  else if (d.day) show('home', { day: d.day }, 'replace');
+  else if (d.week) show('home', { week: shift(ui.week, +d.week) }, 'replace');
+  else if (d.open) open(+d.open);
+  else if (d.swap) setSwap(d.swap);
+  else if (d.add) add(+d.add, false);
+  else if (d.rep) add(+d.rep, true);
+  else if (d.set) {
+    ui.set = +d.set;
+    ui.pick = true;
+    refresh();
+  }
+});
+addEventListener('podhod:data', () => show(ui.view, {}, 'keep'));
+
+// приложение висит в памяти днями: если вернулись уже в другой день, показать его тренировку
+let seen = key(now());
+document.addEventListener('visibilitychange', () => {
+  if (document.visibilityState !== 'visible' || key(now()) === seen) return;
+  seen = key(now());
+  if (ui.view === 'home') goHome(today(data, now()));
+});
+
+goHome(today(data, now()));
+if ('serviceWorker' in navigator && (!local || param.has('sw'))) navigator.serviceWorker.register('sw.js').catch(() => {});
