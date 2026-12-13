@@ -173,7 +173,8 @@ function when(list) {
   const { week, day } = ui, t = now(), here = mondayOf(t), st = status(data, week, day);
   const must = list.filter(x => !x.extra);
   if (st === 'done') return 'Сделано';
-  if (st === 'part') return `Сделано ${must.filter(x => x.full).length} из ${must.length}`;
+  const full = must.filter(x => x.full).length;
+  if (st === 'part') return full ? `Сделано ${full} из ${must.length}` : 'Начата';
   if (day === 'extra') return 'По желанию, если ничего не пропущено';
   const date = shift(week, DAYS[day].at), diff = Math.round((new Date(date) - new Date(key(t))) / 864e5);
   if (diff === 0) return 'Сегодня';
@@ -597,4 +598,8 @@ document.addEventListener('visibilitychange', () => {
 });
 
 goHome(today(data, now()));
-if ('serviceWorker' in navigator && (!local || param.has('sw'))) navigator.serviceWorker.register('sw.js').catch(() => {});
+if ('serviceWorker' in navigator && (!local || param.has('sw'))) {
+  const sw = navigator.serviceWorker, fill = () => sw.controller?.postMessage('fill');
+  sw.addEventListener('controllerchange', fill);
+  sw.register('sw.js').then(fill).catch(() => {});
+}

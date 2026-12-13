@@ -1,6 +1,6 @@
-// Работа без интернета: всё приложение и картинки лежат в телефоне.
+// Работа без интернета: приложение и картинки лежат в телефоне.
 // APP, PICS и FILES заполняет tools/stamp.js, руками не править.
-const APP = 'podhod-app-1f7a5f88cd';
+const APP = 'podhod-app-91a5e88853';
 const PICS = 'podhod-pics-160318ddae';
 const FILES = [
  "./",
@@ -102,19 +102,35 @@ const FILES = [
 const FONT = 'podhod-font';
 const FONT_CSS = 'https://fonts.googleapis.com/css2?family=TikTok+Sans:wght@400..700&display=swap';
 const isPic = f => f.includes('img/exercises/');
+const full = f => new URL(f, self.registration.scope).href;
 
+/** Скачивает файл в память. Отпечаток в адресе не даёт получить старую копию с промежуточного сервера. */
+async function grab(cache, f, tag) {
+  for (let left = 3; ; left--) {
+    try {
+      const r = await fetch(full(f) + '?' + tag, { cache: 'no-store', signal: AbortSignal.timeout?.(20000) });
+      if (!r.ok) throw new Error(f + ' ' + r.status);
+      return await cache.put(full(f), r);
+    } catch (e) {
+      if (left <= 1) throw e;
+      await new Promise(ok => setTimeout(ok, 600));
+    }
+  }
+}
+
+// Ставится только само приложение, это секунды. Картинки докачиваются потом, см. fill.
 self.addEventListener('install', e => {
   e.waitUntil((async () => {
-    const app = await caches.open(APP);
-    await app.addAll(FILES.filter(f => !isPic(f)).map(f => new Request(f, { cache: 'reload' })));
-    // картинки меняются редко: если отпечаток прежний, заново не качаются
-    if (!(await (await caches.open(PICS)).match('done'))) {
-      const pics = await caches.open(PICS);
-      await pics.addAll(FILES.filter(isPic).map(f => new Request(f, { cache: 'reload' })));
-      await pics.put('done', new Response('ok'));
-    }
-    await fonts().catch(() => {}); // без шрифта приложение работает, покажет системный
+    const cache = await caches.open(APP);
+    await Promise.all(FILES.filter(f => !isPic(f)).map(f => grab(cache, f, APP)));
     await self.skipWaiting();
+  })());
+});
+
+self.addEventListener('activate', e => {
+  e.waitUntil((async () => {
+    for (const k of await caches.keys()) if (k.startsWith('podhod-app-') && k !== APP) await caches.delete(k);
+    await self.clients.claim();
   })());
 });
 
@@ -128,11 +144,24 @@ async function fonts() {
   await cache.put(FONT_CSS, css);
 }
 
-self.addEventListener('activate', e => {
-  e.waitUntil((async () => {
-    for (const k of await caches.keys()) if (k.startsWith('podhod-') && ![APP, PICS, FONT].includes(k)) await caches.delete(k);
-    await self.clients.claim();
-  })());
+/** Докачивает недостающие картинки по шесть сразу. Связь пропала: в следующий раз продолжит с того же места. */
+async function fill() {
+  await fonts().catch(() => {}); // без шрифта приложение работает, покажет системный
+  const cache = await caches.open(PICS);
+  const have = new Set((await cache.keys()).map(r => r.url));
+  const todo = FILES.filter(f => isPic(f) && !have.has(full(f)));
+  let lost = 0;
+  await Promise.all(Array.from({ length: 6 }, async () => {
+    for (let f; (f = todo.shift()); ) await grab(cache, f, PICS).catch(() => lost++);
+  }));
+  // прошлые картинки нужны, пока не собраны все новые
+  if (!lost) for (const k of await caches.keys()) if (k.startsWith('podhod-pics-') && k !== PICS) await caches.delete(k);
+}
+
+// страница просит об этом при каждом открытии
+let filling;
+self.addEventListener('message', e => {
+  if (e.data === 'fill') e.waitUntil(filling ??= fill().catch(() => {}).finally(() => { filling = null; }));
 });
 
 self.addEventListener('fetch', e => {
@@ -140,10 +169,17 @@ self.addEventListener('fetch', e => {
   if (request.method !== 'GET') return;
   const font = /(^|\.)(googleapis|gstatic)\.com$/.test(url.hostname);
   if (!font && url.origin !== location.origin) return;
+  const name = request.mode === 'navigate' ? full('./') : font ? url.href : url.origin + url.pathname;
+  const home = font ? FONT : isPic(name) ? PICS : APP;
   e.respondWith((async () => {
-    const hit = request.mode === 'navigate'
-      ? await caches.match(new URL('./', self.registration.scope).href)
-      : await caches.match(request, { ignoreSearch: !font, ignoreVary: true });
-    return hit || fetch(request);
+    const hit = await (await caches.open(home)).match(name, { ignoreVary: true });
+    if (hit) return hit;
+    try {
+      return await fetch(request);
+    } catch (err) {
+      const old = await caches.match(name, { ignoreVary: true }); // например, картинка прошлой версии
+      if (old) return old;
+      throw err;
+    }
   })());
 });
