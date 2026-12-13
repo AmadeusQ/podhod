@@ -260,7 +260,10 @@ test('копия: мусор отбрасывается, чужой файл н�
 
 test('список файлов для работы без интернета совпадает с тем, что лежит на диске', () => {
   const sw = readFileSync('sw.js', 'utf8');
-  const listed = JSON.parse(sw.match(/const FILES = (\[[\s\S]*?\]);/)[1]);
-  for (const f of listed) assert.ok(f === './' || existsSync(f), f);
+  const files = JSON.parse(sw.match(/const FILES = (\{[\s\S]*?\});/)[1]), listed = Object.keys(files);
+  for (const f of listed) {
+    assert.ok(f === './' || existsSync(f), f);
+    assert.match(files[f], /^[0-9a-f]{12}$/, f);
+  }
   for (const f of [...readdirSync('img/exercises').map(x => `img/exercises/${x}`), ...readdirSync('js').map(x => `js/${x}`)]) assert.ok(listed.includes(f), f);
 });
