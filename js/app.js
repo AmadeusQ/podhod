@@ -1,6 +1,6 @@
 // Экраны: главный, упражнение, итог и шторки. Данные и правила лежат в plan.js и logic.js.
-import { DAYS, DAY_IDS, EX, FIND, GROUPS, TYPES } from './plan.js';
-import { TICK, grown, key, mondayOf, options, planType, shift, sid, status, step, suggest, summary, today, weekType, weekday, workout } from './logic.js';
+import { DAYS, DAY_IDS, EX, FIND, GROUPS, TYPES, counted } from './plan.js';
+import { TICK, first, grown, key, mondayOf, options, planType, shift, sid, status, step, suggest, summary, today, weekType, weekday, workout } from './logic.js';
 import { copyFile, data, loadCopy, save } from './store.js';
 
 const $ = s => document.querySelector(s);
@@ -23,6 +23,15 @@ const dm = (k, names = MONTHS) => `${+k.slice(8)} ${names[k.slice(5, 7) - 1]}`;
 const span = (a, b = shift(a, 6)) => (a.slice(5, 7) === b.slice(5, 7) ? `${+a.slice(8)}–${dm(b)}` : `${dm(a, SHORT)} – ${dm(b, SHORT)}`);
 // предлог не остаётся в конце строки
 const name = id => EX[id].name.replace(/(^| )(в|на|с|к|из|за) /gi, '$1$2\u00a0');
+/** Подходы строкой: 62,5 × 10, 10, 9; вес повторяется, только если он сменился. */
+function said(id, sets) {
+  let last = null;
+  return sets.map(([w, r]) => {
+    const t = EX[id].kind === 'body' || w === last ? r : `${kg(w)} × ${r}`;
+    last = w;
+    return t;
+  }).join(', ');
+}
 const img = (id, f = 'start') => `img/exercises/${id}-${f}.webp`;
 
 const ICON = {
@@ -35,6 +44,7 @@ const ICON = {
   swap: '<path d="M4 7h11l-3-3M16 13H5l3 3"/>',
   video: '<rect x="2.5" y="4" width="15" height="12" rx="3.5"/><path d="m8.7 7.7 3.8 2.3-3.8 2.3z"/>',
   later: '<path d="M10 3v10M5.500 9 10 13.500 14.500 9M4 17h12"/>',
+  up: '<path d="M10 16V5M5.500 9.500 10 5l4.500 4.500"/>',
   stop: '<path d="m4 10.500 4 4 8-9"/>',
   save: '<path d="M10 3v10M6 9.500l4 4 4-4M3.500 13v3.500h13V13"/>',
   load: '<path d="M10 13.500v-10M6 7l4-4 4 4M3.500 13v3.500h13V13"/>',
@@ -52,17 +62,22 @@ function paint(group) {
 }
 
 let toastTimer;
-function toast(text) {
+/** Короткое сообщение снизу. undo: с кнопкой «Отменить», тогда оно встаёт над подходами и ничего не закрывает. */
+function toast(text, undo = false) {
   const t = $('#toast');
   t.textContent = text;
+  if (undo) t.insertAdjacentHTML('beforeend', '<button data-do="unall">Отменить</button>');
+  t.style.bottom = undo ? `${innerHeight - $('#sets').getBoundingClientRect().top + 6}px` : '';
+  t.classList.toggle('undo', undo);
   t.classList.add('on');
   clearTimeout(toastTimer);
-  toastTimer = setTimeout(() => t.classList.remove('on'), 3400);
+  toastTimer = setTimeout(hush, undo ? 7000 : 3400);
 }
+const hush = () => $('#toast').classList.remove('on', 'undo');
 
 // --- где мы. Под упражнением и итогом в истории всегда лежит главный, туда и ведёт «назад» ---
 
-const ui = { view: 'home', week: '', day: '', slot: 0, set: 0, pick: false, draft: {} };
+const ui = { view: 'home', week: '', day: '', slot: 0, set: 0, pick: false, once: true, draft: {} };
 const items = () => workout(data, ui.week, ui.day);
 const item = () => items().find(x => x.slot === ui.slot);
 
@@ -86,6 +101,7 @@ const open = (slot, how) => show('ex', { slot, set: firstOpen(ui.week, ui.day, s
 const goHome = ({ week, day }) => show('home', { week, day }, 'replace');
 
 addEventListener('popstate', e => {
+  if ($('#toast').matches('.undo')) hush();
   if (sheet.open) sheet.close();
   const { view = 'home', week = ui.week, day = ui.day, slot = 0 } = e.state || {};
   show(view, { week, day, slot, set: firstOpen(week, day, slot) }, 'none');
@@ -101,7 +117,12 @@ function keep() {
   const k = sid(ui.week, ui.day), s = data.sessions[k];
   if (s) {
     for (const [i, slot] of Object.entries(s.slots)) if (!slot.sets.some(Boolean)) delete s.slots[i];
-    if (!Object.keys(s.slots).length && !s.order) delete data.sessions[k];
+    if (s.swaps && !Object.keys(s.swaps).length) delete s.swaps;
+    if (!Object.keys(s.slots).length) {
+      delete s.from;
+      delete s.to;
+      if (!s.order && !s.swaps) delete data.sessions[k];
+    }
   }
   if (!save()) toast('Телефон не даёт сохранить запись. Проверь, не открыта ли страница в режиме инкогнито');
   if (!asked) {
@@ -110,11 +131,20 @@ function keep() {
   }
 }
 function put(x, i, value) {
-  const slot = (session().slots[x.slot] ??= { id: x.id, sets: Array(x.sets).fill(null) });
+  const s = session(), slot = (s.slots[x.slot] ??= { id: x.id, sets: Array(x.sets).fill(null) });
+  if (value && !slot.sets[i]) clock(s);
   while (slot.sets.length < x.sets) slot.sets.push(null);
   slot.sets[i] = value;
   // следующий подход берёт вес из последнего сделанного, а не из старой правки
   if (value && ui.draft[draftKey(x)]) delete ui.draft[draftKey(x)].w;
+}
+
+/** Время первого и последнего подхода. Если продолжили в другой день, длительность уже ни о чём не говорит. */
+function clock(s) {
+  const t = now();
+  s.from ??= +t;
+  if (key(new Date(s.from)) === key(t)) s.to = +t;
+  else delete s.to;
 }
 
 /** Вес и повторы подхода: записанные, исправленные сейчас или предложенные. */
@@ -159,8 +189,8 @@ function note() {
       ? '<div class="note"><b>Сначала добавь на экран «Домой»</b>Нажми «Поделиться», потом «На экран Домой», и открывай «Подход» оттуда. Записи из браузера туда не перейдут.<div><button class="pill" data-do="hint">Понятно</button></div></div>'
       : '<div class="note"><b>Установи на телефон</b>Будет открываться как приложение и работать без интернета.<div><button class="pill" data-do="install">Установить</button><button class="pill" data-do="hint">Не сейчас</button></div></div>';
   }
-  const first = Object.keys(data.sessions).sort()[0]?.slice(0, 10), month = shift(key(now()), -30);
-  if (first && first < month && (flag('copy') || '') < month) {
+  const start = first(data)?.slice(0, 10), month = shift(key(now()), -30);
+  if (start && start < month && (flag('copy') || '') < month) {
     return '<div class="note"><b>Сохрани копию записей</b>Они лежат только в этом телефоне. Копия пригодится, если потеряешь или сменишь его.<div><button class="pill" data-do="copy">Сохранить копию</button></div></div>';
   }
   return '';
@@ -179,7 +209,7 @@ function when(list) {
   const date = shift(week, DAYS[day].at), diff = Math.round((new Date(date) - new Date(key(t))) / 864e5);
   if (diff === 0) return 'Сегодня';
   if (diff < 0) {
-    if (week !== here || !Object.keys(data.sessions).length) return 'Не записана';
+    if (week !== here || !first(data)) return 'Не записана';
     return trains(weekday(t)) ? 'Пропущена' : 'Пропущена, можно сделать сегодня';
   }
   const word = diff === 1 ? 'завтра' : diff < 7 ? ON[day] : `${ON[day]}, ${dm(date)}`;
@@ -189,7 +219,7 @@ function when(list) {
 
 function home() {
   const { week, day } = ui, list = items(), type = planType(week, day), hero = DAYS[day].hero[type];
-  const t = now(), any = Object.keys(data.sessions).length;
+  const t = now(), any = first(data);
   paint(EX[hero].group);
   // полная точка: сделана, пустая: начата или пропущена
   const mark = d => {
@@ -201,9 +231,12 @@ function home() {
   const right = x => {
     const body = EX[x.id].kind === 'body';
     if (x.done && !x.full) return `${x.done} из ${x.sets}`;
-    if (x.full) return `${body ? 'готово' : `${kg(x.list.filter(Boolean).at(-1)[0])} кг`}${icon('stop', 17)}`;
+    if (x.full) return icon('stop', 18);
     return body ? '' : `${kg(suggest(data, week, day, x).w)} кг`;
   };
+  const plan = x => (x.done ? said(x.id, x.list.filter(Boolean)) : `${x.sets} по ${x.lo}–${x.hi}${x.extra ? ', если есть время' : ''}`);
+  // полоска: по отрезку на каждое обязательное упражнение, цвет мышцы, закрашен по сделанным подходам
+  const bar = list.filter(x => !x.extra).map(x => `<i style="--g:${GROUPS[EX[x.id].group].color};--d:${mix(GROUPS[EX[x.id].group].color, '#1a1a1f', 0.72)};--p:${Math.min(100, Math.round(x.done / x.sets * 100))}%"></i>`).join('');
   app.innerHTML = `<div class="home">
     <div class="glow"></div>
     <div class="bar">
@@ -214,12 +247,13 @@ function home() {
     <div class="head">
       <p class="when">${when(list)}</p>
       <h1>${DAYS[day].title.replace(" и ", " и\u00a0")}</h1>
-      <div class="week"><button data-week="-7" aria-label="Прошлая неделя">${icon('back')}</button><span>${span(week)}, ${TYPES[weekType(week)].name} неделя</span><button data-week="7" aria-label="Следующая неделя">${icon('fwd')}</button></div>
+      <div class="week"><button data-week="-7" aria-label="Прошлая неделя">${icon('back')}</button><span>${span(week)}${day === 'extra' ? '' : `, ${TYPES[weekType(week)].name} неделя`}</span><button data-week="7" aria-label="Следующая неделя">${icon('fwd')}</button></div>
+      <div class="seg" aria-hidden="true">${bar}</div>
     </div>
     ${note()}
     <ul class="list">${list.map(x => `<li><button class="item${x.full ? ' full' : ''}" data-open="${x.slot}">
       <span class="thumb" style="background:${GROUPS[EX[x.id].group].color}"><img src="${img(x.id)}" alt=""></span>
-      <span><b>${name(x.id)}</b><small>${x.sets} по ${x.lo}–${x.hi}${x.extra ? ', если есть время' : ''}</small></span>
+      <span><b>${name(x.id)}</b><small>${plan(x)}</small></span>
       <span class="w">${right(x)}</span></button></li>`).join('')}</ul>
   </div>
   <div class="foot"><button class="go" data-do="start">${{ none: 'Начать', part: 'Продолжить', done: 'Итог тренировки' }[status(data, week, day)]}</button></div>`;
@@ -239,20 +273,21 @@ function dialHtml(kind, max) {
   return `<div style="width:${n * px}px"><b>${s}</b></div>`;
 }
 
-/** Строка под весом: что было в прошлый раз или что будет в следующий. */
+/** Строка под весом: что было в прошлый раз и какая цель сегодня. Когда всё сделано, что будет в следующий раз. */
 function hintText(x, hint) {
-  const e = EX[x.id], body = e.kind === 'body', one = e.kind === 'db' ? 'Вес одной гантели. ' : '';
-  const up = grown(x);
-  if (up !== null) return body ? 'Все повторы сделаны, в следующий раз на один больше' : `Все повторы сделаны, в следующий раз ${kg(up)} кг`;
-  if (hint.why === 'first') return body ? 'Первый раз: делай, пока останется сил ещё на 1–2 повтора' : `${one}Первый раз: выбери вес, с которым останется сил ещё на 1–2 повтора`;
-  if (hint.why === 'calc') return `${one}Вес посчитан по прошлым записям, поправь, если не подходит`;
-  let last = null;
-  const was = hint.prev.map(([w, r]) => {
-    const t = body || w === last ? r : `${kg(w)} × ${r}`;
-    last = w;
-    return t;
-  }).join(', ');
-  return `В прошлый раз ${was}${hint.why === 'up' ? (body ? '. Теперь на один повтор больше' : `. Теперь +${kg(e.inc)} кг`) : ''}`;
+  const body = EX[x.id].kind === 'body', up = grown(x), note = counted(x.id) && `${counted(x.id)}. `;
+  if (up !== null) return body ? 'Все повторы сделаны, в следующий раз на один больше' : `Все повторы сделаны, в следующий раз <b>${kg(up)}\u00a0кг</b>`;
+  if (hint.why === 'first') return body ? 'Первый раз: делай, пока останется сил ещё на 1–2 повтора' : `${note}Первый раз: выбери вес, с которым останется сил ещё на 1–2 повтора`;
+  if (hint.why === 'calc') return `${note}Вес посчитан по прошлым записям, поправь, если не подходит`;
+  const was = hint.prev && `В прошлый раз ${said(x.id, hint.prev)}`;
+  if (hint.why === 'rest') return `${was || ''}<b class="aim">Был перерыв, начни полегче</b>`;
+  const raise = hint.prev.filter(([, r]) => r < x.hi).length;
+  const goal = {
+    up: body ? 'Теперь на один повтор больше' : `Теперь +${kg(EX[x.id].inc)}\u00a0кг`,
+    goal: raise > 1 ? 'Сегодня добавь по повтору' : 'Сегодня добавь повтор',
+    even: `Сегодня все подходы с ${kg(hint.w)}\u00a0кг`,
+  }[hint.why];
+  return goal ? `${was}<b class="aim">${goal}</b>` : was;
 }
 
 let x, hint; // открытое упражнение и что для него предложено
@@ -338,7 +373,7 @@ function refresh(turn = true) {
   n.innerHTML = body ? `${v.r}<i>${times(v.r)}</i>` : `${kg(v.w)}<i>кг</i>`;
   n.classList.toggle('long', !body && kg(v.w).length > 4);
   if (turn) aim(v.w);
-  $('#prev').textContent = hintText(x, hint);
+  $('#prev').innerHTML = hintText(x, hint);
   $('#sets').innerHTML = x.list.map((s, i) => {
     const { r } = values(x, i, hint), cls = s ? ' ok' : '', label = `Подход ${i + 1}${s ? ', сделан' : ''}`;
     const low = s && !body ? kg(s[0]) : times(r);
@@ -372,16 +407,21 @@ function buttons() {
 // --- итог ---
 
 function fin() {
-  const { week, day } = ui, s = summary(data, week, day), type = planType(week, day), diff = Math.round(s.kg - s.then);
-  paint(EX[DAYS[day].hero[type]].group);
-  const more = s.then && diff ? `<small>На ${big(Math.abs(diff))} кг ${diff > 0 ? 'больше' : 'меньше'}, чем в прошлый раз</small>` : '';
-  app.innerHTML = `<div class="fin"><div class="glow"></div>
-    <h1>Готово,<br>отдыхай</h1>
-    <p class="sub">${DAYS[day].title}, ${day === 'extra' ? span(week) : `${TYPES[type].name} неделя`}</p>
-    <dl><div><dt>${plural(s.sets, 'Подход', 'Подхода', 'Подходов')}</dt><dd>${s.sets}</dd></div>
-    <div><dt>Поднято</dt><dd>${s.kg >= 10000 ? `${kg((s.kg / 1000).toFixed(1))} т` : `${big(s.kg)} кг`}${more}</dd></div></dl>
-    ${s.up.length ? `<div class="up"><h2>В следующий раз прибавится вес</h2>${s.up.map(u => `<p>${name(u.id)}<span>${kg(u.w)} кг</span></p>`).join('')}</div>` : ''}
-    <div class="sp"></div><button class="go" data-do="back">На главный</button></div>`;
+  const { week, day } = ui, s = summary(data, week, day), type = planType(week, day), hero = DAYS[day].hero[type];
+  paint(EX[hero].group);
+  const nb = t => t.replace(/ /g, '\u00a0');
+  const facts = [`${s.sets} ${plural(s.sets, 'подход', 'подхода', 'подходов')}`, s.kg && (s.kg >= 1000 ? `${kg((s.kg / 1000).toFixed(1).replace('.0', ''))} т` : `${big(s.kg)} кг`), s.minutes && `${s.minutes} мин`].filter(Boolean).map(nb).join(', ');
+  // на виду самый большой рекорд, остальные отмечены в списке
+  const best = s.rows.filter(r => r.record).sort((a, b) => b.record.gain - a.record.gain)[0], rest = s.rows.filter(r => r !== best);
+  const thumb = id => `<span class="thumb" style="background:${GROUPS[EX[id].group].color}"><img src="${img(id)}" alt=""></span>`;
+  app.innerHTML = `<div class="home fin"><div class="glow"></div>
+    <div class="hero"><img src="${img(hero)}" alt=""></div>
+    <div class="head"><h1>Готово,<br>отдыхай</h1>
+      <p class="sub">${DAYS[day].title.replace(' и ', ' и\u00a0')}: ${facts}${s.more ? `<br>На ${nb(big(s.more))}\u00a0кг больше, чем в прошлый раз` : ''}</p></div>
+    ${best ? `<section class="best"><h2>Новый рекорд</h2><div class="item">${thumb(best.id)}<span><b>${name(best.id)}</b>${best.next ? `<small>В следующий раз ${kg(best.next)}\u00a0кг</small>` : ''}</span><span class="w">${said(best.id, [best.record.set])}${EX[best.id].kind === 'body' ? ` ${times(best.record.set[1])}` : ''}</span></div></section>` : ''}
+    ${rest.length ? `<section class="list"><h2><span>Сделано</span>${rest.some(r => r.next) ? '<span>В следующий раз</span>' : ''}</h2>${rest.map(r => `<div class="item">${thumb(r.id)}<span><b>${name(r.id)}</b><small>${said(r.id, r.sets)}${r.record ? '<em>рекорд</em>' : ''}</small></span><span class="w">${r.next ? `${icon('up', 17)}${kg(r.next)} кг` : ''}</span></div>`).join('')}</section>` : ''}
+  </div>
+  <div class="foot"><button class="go" data-do="back">На главный</button></div>`;
 }
 
 // --- шторки ---
@@ -395,7 +435,7 @@ const act = (what, ic, title, sub, off = false) => `<button class="act" data-do=
 
 function more() {
   const q = encodeURIComponent(`${FIND[x.id] || EX[x.id].name} техника`);
-  drawer(`<h2 id="sheet-title">${name(x.id)}</h2>
+  drawer(`<h2 id="sheet-title">${name(x.id)}</h2>${counted(x.id) ? `<p>${counted(x.id)}.</p>` : ''}
     ${act('swap', 'swap', 'Заменить упражнение', x.done ? 'Сначала отмени сделанные подходы' : 'На другое для той же мышцы', x.done > 0)}
     <a class="act" href="https://www.youtube.com/results?search_query=${q}" target="_blank" rel="noopener noreferrer">${icon('video', 22)}<span>Видео с техникой<small>Откроется поиск на YouTube, нужен интернет</small></span></a>
     ${x.extra ? '' : act('later', 'later', 'Сделать позже', 'Если занято: упражнение уйдёт в конец списка', x.full)}
@@ -403,7 +443,9 @@ function more() {
 }
 function swap() {
   const plan = DAYS[ui.day][x.type][x.slot].id;
-  drawer(`<h2 id="sheet-title">Чем заменить</h2><p>Замена запомнится и для следующих тренировок.</p>
+  const pick = (what, text) => `<button data-do="${what}" aria-pressed="${ui.once === (what === 'once')}">${text}</button>`;
+  drawer(`<h2 id="sheet-title">Чем заменить</h2>
+    <div class="tabs pair" role="group" aria-label="На сколько заменить">${pick('once', 'Только в этот раз')}${pick('always', 'Всегда')}</div>
     ${options(items(), x).map(id => `<button class="item" data-swap="${id}"><span class="thumb" style="background:${GROUPS[EX[id].group].color}"><img src="${img(id)}" alt=""></span><span><b>${name(id)}</b>${id === plan ? '<small>Так в плане</small>' : ''}</span></button>`).join('')}`);
 }
 function menu() {
@@ -468,13 +510,26 @@ function pickCopy() {
 // --- нажатия ---
 
 const tick = () => navigator.vibrate?.(12);
+let bulk; // что записало последнее «Всё по плану»
 const DO = {
   start() {
     const list = items();
     if (status(data, ui.week, ui.day) === 'done') return show('fin');
     open((list.find(a => !a.full && !a.extra) || list[0]).slot);
   },
-  menu, more, swap, howto,
+  menu, more, howto,
+  swap() {
+    ui.once = true;
+    swap();
+  },
+  once() {
+    ui.once = true;
+    swap();
+  },
+  always() {
+    ui.once = false;
+    swap();
+  },
   back: () => history.back(),
   move() {
     const fig = $('.fig');
@@ -493,7 +548,8 @@ const DO = {
     refresh();
   },
   all() {
-    const todo = x.list.map((s, i) => [i, values(x, i, hint)]).filter(([i]) => !x.list[i]);
+    const todo = x.list.map((s, i) => [i, values(x, i, hint)]).filter(([i]) => !x.list[i]), { from, to } = session();
+    bulk = { sets: todo.map(([i]) => i), set: ui.set, draft: structuredClone(ui.draft[draftKey(x)]), from, to };
     for (const [i, v] of todo) put(x, i, [v.w, v.r]);
     keep();
     tick();
@@ -501,6 +557,19 @@ const DO = {
     ui.set = x.list.length - 1;
     ui.pick = false;
     refresh();
+    toast(`Записано: ${todo.length} ${plural(todo.length, 'подход', 'подхода', 'подходов')}`, true);
+  },
+  /** Отменяет последнее «Всё по плану» целиком: подходы, выбранный вес и время остаются как до нажатия. */
+  unall() {
+    for (const i of bulk.sets) put(x, i, null);
+    const s = session();
+    for (const k of ['from', 'to']) if (bulk[k]) s[k] = bulk[k]; else delete s[k];
+    if (bulk.draft) ui.draft[draftKey(x)] = bulk.draft;
+    keep();
+    x = item();
+    ui.set = bulk.set;
+    refresh();
+    hush();
   },
   undo() {
     const [w, r] = x.list[ui.set];
@@ -551,9 +620,15 @@ const DO = {
 };
 
 function setSwap(id) {
-  const k = `${ui.day}.${x.type}.${x.slot}`;
-  if (id === DAYS[ui.day][x.type][x.slot].id) delete data.swaps[k];
-  else data.swaps[k] = id;
+  const k = `${ui.day}.${x.type}.${x.slot}`, plan = DAYS[ui.day][x.type][x.slot].id, s = session();
+  if (ui.once) {
+    if (id === (data.swaps[k] || plan)) delete s.swaps?.[x.slot];
+    else (s.swaps ??= {})[x.slot] = id;
+  } else {
+    if (id === plan) delete data.swaps[k];
+    else data.swaps[k] = id;
+    delete s.swaps?.[x.slot];
+  }
   keep();
   sheet.close();
   open(x.slot, 'replace');
@@ -574,6 +649,7 @@ document.addEventListener('click', e => {
   if (e.target === sheet) return sheet.close(); // мимо шторки
   const d = e.target.closest('button')?.dataset;
   if (!d) return;
+  if ($('#toast').matches('.undo') && d.do !== 'unall') hush(); // дальше отменять уже нечего
   if (d.do) DO[d.do]();
   else if (d.day) show('home', { day: d.day }, 'replace');
   else if (d.week) show('home', { week: shift(ui.week, +d.week) }, 'replace');

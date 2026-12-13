@@ -12,10 +12,14 @@ export const mondayOf = d => shift(key(d), -weekday(d));
 export const weekType = week => (((utc(week) - utc(START)) / 6048e5) % 2 === 0 ? 'V' : 'S');
 export const planType = (week, day) => (day === 'extra' ? 'X' : weekType(week));
 
-// --- записи. sessions: { 'неделя/день': { order?, end?, slots: { номер: { id, sets: [[вес, повторы] | null] } } } } ---
+// --- записи. sessions: { 'неделя/день': { order?, swaps?, end?, from?, to?, slots: { номер: { id, sets: [[вес, повторы] | null] } } } }
+// order порядок, swaps замены только на этот раз, end закончена вручную, from и to время первого и последнего подхода ---
 
 export const sid = (week, day) => `${week}/${day}`;
 const filled = slot => (slot?.sets || []).filter(Boolean);
+const begun = s => Object.values(s?.slots || {}).some(x => filled(x).length);
+/** Самая ранняя тренировка с записями: 'неделя/день'. */
+export const first = data => Object.keys(data.sessions).filter(k => begun(data.sessions[k])).sort()[0];
 
 /** Упражнения тренировки в порядке показа, с учётом замен и уже сделанного. */
 export function workout(data, week, day) {
@@ -26,7 +30,7 @@ export function workout(data, week, day) {
   return order.map(slot => {
     const rec = s?.slots?.[slot];
     const done = filled(rec).length;
-    const id = done ? rec.id : data.swaps[`${day}.${type}.${slot}`] || rows[slot].id;
+    const id = done ? rec.id : s?.swaps?.[slot] || data.swaps[`${day}.${type}.${slot}`] || rows[slot].id;
     const sets = Math.max(rows[slot].sets, rec?.sets?.length || 0);
     return { ...rows[slot], id, sets, slot, type, done, list: Array.from({ length: sets }, (_, i) => (done && rec.sets[i]) || null), full: done >= rows[slot].sets, extra: slot === rows.length - 1 };
   });
@@ -47,11 +51,11 @@ export function today(data, now) {
   const own = main.find(d => DAYS[d].at === wd);
   if (own) return { week, day: own, why: 'today' };
   if (status(data, week, 'extra') === 'part') return { week, day: 'extra', why: 'extra' };
-  const begun = main.find(d => status(data, week, d) === 'part' && DAYS[d].at < wd);
-  if (begun) return { week, day: begun, why: 'begun' };
+  const open = main.find(d => status(data, week, d) === 'part' && DAYS[d].at < wd);
+  if (open) return { week, day: open, why: 'begun' };
   // до первой записи в приложении пропусков быть не может
-  const first = Object.keys(data.sessions).sort()[0];
-  const missed = first && main.find(d => DAYS[d].at < wd && status(data, week, d) === 'none' && sid(week, d) > first.slice(0, 10));
+  const start = first(data);
+  const missed = start && main.find(d => DAYS[d].at < wd && status(data, week, d) === 'none' && sid(week, d) > start.slice(0, 10));
   if (missed) return { week, day: missed, why: 'missed' };
   const next = main.find(d => DAYS[d].at > wd);
   if (next) return { week, day: next, why: 'rest' };
@@ -93,9 +97,21 @@ export function grown({ id, sets, hi, list }) {
   return done.length >= sets && done.every(([kg, r]) => kg === w && r >= hi) ? w + EX[id].inc : null;
 }
 
+/** Какую долю веса оставить, если между двумя тренировками был перерыв: от трёх недель 90 %, от восьми 80 %. */
+function rested(data, from, to) {
+  const days = Object.keys(data.sessions).filter(k => begun(data.sessions[k]) && at(k) > at(from) && at(k) < at(to)).map(at).sort((a, b) => a - b);
+  let was = at(from), gap = 0;
+  for (const t of [...days, at(to)]) {
+    gap = Math.max(gap, (t - was) / 864e5);
+    was = t;
+  }
+  return gap >= 56 ? 0.8 : gap >= 21 ? 0.9 : 1;
+}
+
 /**
  * Что предложить на тренировке.
- * why: up прибавить, same повторить, calc пересчитано с другой недели, first записей ещё нет.
+ * why: up прибавить вес, goal тот же вес и по повтору сверху, even довести все подходы до рабочего веса,
+ * same повторить, rest после перерыва полегче, calc пересчитано с другой недели, first записей ещё нет.
  */
 export function suggest(data, week, day, { id, sets, lo, hi, type }) {
   const e = EX[id];
@@ -105,17 +121,27 @@ export function suggest(data, week, day, { id, sets, lo, hi, type }) {
   if (prev) {
     const up = grown({ id, sets, hi, list: prev.sets });
     const w = top(prev.sets);
-    const same = Array.from({ length: sets }, (_, i) => (prev.sets[i] || prev.sets.at(-1))[1]);
-    if (up === null) return { w, reps: same, why: 'same', prev: prev.sets };
-    if (e.kind === 'body') return { w: 0, reps: same.map(r => r + 1), why: 'up', prev: prev.sets };
+    const was = Array.from({ length: sets }, (_, i) => prev.sets[i] || prev.sets.at(-1));
+    const left = rested(data, prev.k, k);
+    if (left < 1) {
+      if (e.kind === 'body') return { w: 0, reps: was.map(([, r]) => Math.max(1, Math.floor(r * left))), why: 'rest', prev: prev.sets };
+      return { w: floorTo(w * left, step(id)), reps: fill(hi), why: 'rest', prev: prev.sets };
+    }
+    if (up === null) {
+      // не дотянул: в каждом подходе цель на повтор выше, иначе человек, который просто жмёт «Сделал», стоит на месте
+      const reps = was.map(([kg, r]) => Math.min(hi, kg === w ? r + 1 : Math.max(lo, Math.floor(30 * (max1([kg, r]) / w - 1)))));
+      const why = was.some(([kg]) => kg !== w) ? 'even' : was.some(([, r]) => r < hi) ? 'goal' : 'same';
+      return { w, reps, why, prev: prev.sets };
+    }
+    if (e.kind === 'body') return { w: 0, reps: was.map(([, r]) => r + 1), why: 'up', prev: prev.sets };
     const r = Math.floor(30 * (max1(prev.sets.at(-1)) / up - 1));
     return { w: up, reps: fill(Math.min(hi, Math.max(lo, r))), why: 'up', prev: prev.sets };
   }
   if (e.kind === 'body') return { w: 0, reps: fill(lo), why: 'first', prev: null };
   const other = last(data, id, type, k, false);
   if (other) {
-    const max = Math.max(...other.sets.map(max1));
-    return { w: floorTo((max / (1 + hi / 30)) * (type === 'X' ? 0.85 : 1), step(id)), reps: fill(hi), why: 'calc', prev: null };
+    const max = Math.max(...other.sets.map(max1)), left = rested(data, other.k, k);
+    return { w: floorTo((max / (1 + hi / 30)) * (type === 'X' ? 0.85 : 1) * left, step(id)), reps: fill(hi), why: left < 1 ? 'rest' : 'calc', prev: null };
   }
   return { w: e.from, reps: fill(hi), why: 'first', prev: null };
 }
@@ -134,13 +160,35 @@ export function tonnage(list) {
   return list.reduce((sum, x) => sum + x.list.filter(Boolean).reduce((s, [w, r]) => s + w * r * (EX[x.id].kind === 'db' ? 2 : 1), 0), 0);
 }
 
-/** Итог: поднято, сколько было на такой же тренировке раньше, где в следующий раз прибавится вес. */
+/** Лучший подход упражнения: по расчётному максимуму, а без веса по повторам. */
+const best = (id, sets) => {
+  const score = s => (EX[id].kind === 'body' ? s[1] : max1(s));
+  return sets.map(s => ({ s, score: score(s) })).sort((a, b) => b.score - a.score)[0];
+};
+/** Новый рекорд: лучший подход этой тренировки, если он лучше всех прежних, и во сколько раз (gain). Первый раз рекордом не считается. */
+function record(data, k, { id, list }) {
+  const old = Object.entries(data.sessions).filter(([key]) => at(key) < at(k)).flatMap(([, s]) => Object.values(s.slots)).filter(x => x.id === id).flatMap(filled);
+  const now = best(id, list.filter(Boolean)), gain = old.length ? now.score / Math.max(best(id, old).score, 1) : 0;
+  return gain > 1 + 1e-6 ? { set: now.s, gain } : null;
+}
+
+/**
+ * Итог тренировки. rows: сделанные упражнения, у каждого подходы, вес на следующий раз (next) и рекорд.
+ * more: на сколько кг больше прошлого раза. Сравниваются только упражнения, которые были оба раза.
+ */
 export function summary(data, week, day) {
-  const list = workout(data, week, day);
-  const before = shift(week, day === 'extra' ? -7 : -14);
-  const then = tonnage(workout(data, before, day));
-  const up = list.filter(x => EX[x.id].kind !== 'body' && grown(x) !== null).map(x => ({ id: x.id, w: grown(x) }));
-  return { sets: list.reduce((n, x) => n + x.done, 0), kg: tonnage(list), then, up };
+  const k = sid(week, day), s = data.sessions[k];
+  const list = workout(data, week, day).filter(x => x.done);
+  const before = workout(data, shift(week, day === 'extra' ? -7 : -14), day).filter(x => x.done);
+  const both = (a, b) => tonnage(a.filter(x => b.some(y => y.id === x.id)));
+  const then = both(before, list), minutes = Math.round((s?.to - s?.from) / 6e4);
+  return {
+    sets: list.reduce((n, x) => n + x.done, 0),
+    kg: tonnage(list),
+    more: then ? Math.max(0, Math.round(both(list, before) - then)) : 0,
+    minutes: minutes >= 10 && minutes <= 240 ? minutes : null,
+    rows: list.map(x => ({ id: x.id, sets: x.list.filter(Boolean), next: EX[x.id].kind === 'body' ? null : grown(x), record: record(data, k, x) })),
+  };
 }
 
 // --- копия данных ---
@@ -161,7 +209,7 @@ export function clean(raw) {
       const sets = slot.sets.slice(0, 12).map(x => (Array.isArray(x) && x.length === 2 && x.every(v => Number.isFinite(v) && v >= 0 && v < 1000) ? [+x[0], +x[1]] : null));
       if (sets.some(Boolean)) slots[i] = { id: slot.id, sets };
     }
-    if (Object.keys(slots).length) out.sessions[k] = { slots, ...(s.end && { end: true }) };
+    if (Object.keys(slots).length) out.sessions[k] = { slots, ...(s.end && { end: true }), ...(Number.isFinite(s.from) && Number.isFinite(s.to) && { from: s.from, to: s.to }) };
   }
   for (const [k, id] of Object.entries(raw.data.swaps || {})) if (/^(mon|wed|fri|extra)\.[SVX]\.\d$/.test(k) && EX[id]) out.swaps[k] = id;
   return out;

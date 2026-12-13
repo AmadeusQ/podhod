@@ -102,16 +102,44 @@ test('все повторы сделаны: верх +2,5, ноги +5, лёгк
   assert.equal(hint(log(empty(), V, 'wed', 5, '8x20 8x20 8x20'), V2, 'wed', 5).w, 9);
 });
 
-test('не все повторы или не все подходы: вес и повторы прошлые', () => {
+test('не дотянул: тот же вес, в каждом подходе цель на повтор выше, но не выше плана', () => {
   const h = hint(log(empty(), V, 'mon', 0, '70x10 70x10 70x9 70x8'), V2, 'mon', 0);
-  assert.deepEqual([h.w, h.reps, h.why], [70, [10, 10, 9, 8], 'same']);
+  assert.deepEqual([h.w, h.reps, h.why], [70, [10, 10, 10, 9], 'goal']);
+  assert.deepEqual(hint(log(empty(), V, 'mon', 0, '70x12 70x12 70x9 70x11'), V2, 'mon', 0).reps, [10, 10, 10, 10]);
+  assert.deepEqual(hint(log(empty(), V, 'mon', 5, '0x12 0x10 0x9'), V2, 'mon', 5).reps, [13, 11, 10]);
   assert.equal(hint(log(empty(), V, 'mon', 0, '70x10 70x10'), V2, 'mon', 0).why, 'same');
+});
+
+test('кто просто жмёт «Сделал», на месте не застревает', () => {
+  const d = log(empty(), V, 'mon', 0, '60x10 60x9 60x8 60x8');
+  const w = [];
+  for (let i = 1; i <= 4; i++) {
+    const week = shift(V, 14 * i), h = hint(d, week, 'mon', 0);
+    w.push(h.w);
+    log(d, week, 'mon', 0, h.reps.map(r => `${h.w}x${r}`).join(' '));
+    full(d, shift(week, -7), 'wed'); // в зал ходит каждую неделю, перерыва нет
+  }
+  assert.deepEqual(w, [60, 60, 62.5, 62.5]);
+});
+
+test('после перерыва вес меньше: три недели, восемь недель, с другой недели; потом снова обычный', () => {
+  const d = log(empty(), V, 'mon', 0, '60x10 60x10 60x10 60x10');
+  assert.deepEqual([hint(d, shift(V, 28), 'mon', 0).w, hint(d, shift(V, 28), 'mon', 0).why], [52.5, 'rest']);
+  assert.equal(hint(d, shift(V, 84), 'mon', 0).w, 47.5);
+  assert.equal(hint(d, shift(V, 35), 'mon', 0).why, 'rest');
+  assert.equal(hint(d, shift(V, 35), 'mon', 0).w, 60); // силовая: расчёт дал бы 67,5
+  full(d, S, 'wed');
+  full(d, V2, 'wed');
+  assert.deepEqual([hint(d, shift(V, 28), 'mon', 0).w, hint(d, shift(V, 28), 'mon', 0).why], [62.5, 'up']); // ходил, просто не в понедельник
+  const b = log(empty(), V, 'mon', 5, '0x15 0x15 0x10');
+  assert.deepEqual(hint(b, shift(V, 28), 'mon', 5).reps, [13, 13, 9]);
 });
 
 test('вес снижен в последних подходах: остаётся рабочий вес, без прибавки', () => {
   const d = log(empty(), V, 'mon', 0, '45x10 45x10 40x10 40x10');
-  assert.deepEqual([hint(d, V2, 'mon', 0).w, hint(d, V2, 'mon', 0).why], [45, 'same']);
-  assert.deepEqual(summary(d, V, 'mon').up, []);
+  const h = hint(d, V2, 'mon', 0);
+  assert.deepEqual([h.w, h.reps, h.why], [45, [10, 10, 8, 8], 'even']);
+  assert.equal(summary(d, V, 'mon').rows[0].next, null);
 });
 
 test('после прибавки повторов ждём меньше, но не меньше нижней границы', () => {
@@ -161,13 +189,56 @@ test('замена запоминается, но сделанное не пер
   assert.equal(item(d, V2, 'mon', 0).id, 'dumbbell-chest-press');
 });
 
+test('замена на один раз действует только на эту тренировку и сильнее постоянной', () => {
+  const d = empty();
+  d.swaps['mon.V.0'] = 'dumbbell-chest-press';
+  d.sessions[sid(V, 'mon')] = { slots: {}, swaps: { 0: 'bench-press' } };
+  assert.equal(item(d, V, 'mon', 0).id, 'bench-press');
+  assert.equal(item(d, V2, 'mon', 0).id, 'dumbbell-chest-press');
+  assert.equal(status(d, V, 'mon'), 'none');
+  assert.equal(today(d, at('2026-12-15')).why, 'rest'); // одна замена ещё не тренировка, пропуска нет
+});
+
 test('итог: гантели считаются за обе, сравнение через две недели', () => {
   const d = log(empty(), S, 'mon', 1, '20x8 20x8 20x8');
   assert.equal(tonnage(workout(d, S, 'mon')), 960);
   const later = shift(S, 14);
   log(d, later, 'mon', 1, '22.5x8 22.5x8 22.5x8');
   const s = summary(d, later, 'mon');
-  assert.deepEqual([s.kg, s.then, s.sets, s.up], [1080, 960, 3, [{ id: 'incline-dumbbell-press', w: 25 }]]);
+  assert.deepEqual([s.kg, s.more, s.sets], [1080, 120, 3]);
+  assert.deepEqual(s.rows, [{ id: 'incline-dumbbell-press', sets: [[22.5, 8], [22.5, 8], [22.5, 8]], next: 25, record: { set: [22.5, 8], gain: 1.125 } }]);
+});
+
+test('итог не ругает: без упражнения по желанию сравнение честное, меньше не пишем', () => {
+  const d = full(empty(), V, 'mon');
+  log(d, V, 'mon', 6, '20x12 20x12 20x12');
+  full(d, V2, 'mon');
+  assert.equal(summary(d, V2, 'mon').more, 0);
+  assert.equal(summary(d, V, 'mon').more, 0);
+  log(d, V2, 'mon', 0, '22.5x8 22.5x8 22.5x8 22.5x8');
+  assert.equal(summary(d, V2, 'mon').more, 80);
+});
+
+test('рекорд: лучше всех прежних подходов, в первый раз рекорда нет', () => {
+  const d = log(empty(), V, 'mon', 0, '60x10 60x10 60x10 60x10');
+  assert.equal(summary(d, V, 'mon').rows[0].record, null);
+  log(d, V2, 'mon', 0, '60x10 60x10 60x10 60x10');
+  assert.equal(summary(d, V2, 'mon').rows[0].record, null);
+  log(d, V2, 'mon', 0, '60x10 62.5x10 60x10 60x10');
+  assert.deepEqual(summary(d, V2, 'mon').rows[0].record.set, [62.5, 10]);
+  assert.equal(summary(d, V, 'mon').rows[0].record, null); // будущее не учитывается
+  const b = log(log(empty(), V, 'mon', 5, '0x10'), V2, 'mon', 5, '0x12');
+  assert.deepEqual(summary(b, V2, 'mon').rows[0].record.set, [0, 12]);
+});
+
+test('время тренировки: от первого подхода до последнего, странное не показываем', () => {
+  const d = full(empty(), V, 'mon'), s = d.sessions[sid(V, 'mon')];
+  assert.equal(summary(d, V, 'mon').minutes, null);
+  Object.assign(s, { from: 1e12, to: 1e12 + 74 * 6e4 });
+  assert.equal(summary(d, V, 'mon').minutes, 74);
+  assert.equal(clean({ app: 'podhod', data: d }).sessions[sid(V, 'mon')].to, s.to);
+  s.to = s.from + 9e7;
+  assert.equal(summary(d, V, 'mon').minutes, null);
 });
 
 test('копия: мусор отбрасывается, чужой файл не принимается, слияние ничего не теряет', () => {

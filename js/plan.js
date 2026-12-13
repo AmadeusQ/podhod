@@ -79,6 +79,10 @@ export const EX = {
   'seated-calf-raise-machine': ex('Носки сидя', 'calves', 'calf', 'bar', 5, 20),
 };
 
+// Что считать весом: у свободной штанги гриф тоже вес, в рычажных тренажёрах считаются только блины.
+const BARBELL = ['bench-press', 'close-grip-bench-press', 'preacher-curl', 'wrist-curl', 'hip-thrusts'];
+export const counted = id => ({ db: 'Вес одной гантели', bar: BARBELL.includes(id) ? 'Вес вместе с грифом' : 'Вес всех блинов, без самого тренажёра' })[EX[id].kind];
+
 // Строка плана: упражнение, подходы, повторы от и до. Последняя в списке делается, если есть время.
 const row = (id, sets, lo, hi) => ({ id, sets, lo, hi });
 export const DAYS = {

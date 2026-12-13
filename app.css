@@ -2,7 +2,7 @@
    Цвета --c, --c2, --c3, --dim, --soft, --ink ставит js/app.js по группе мышц. */
 *, ::before, ::after { box-sizing: border-box; margin: 0; }
 :root {
-  --bg: #0b0b0e; --card: #1a1a1f; --card2: #26262d; --text: #f5f5f7; --mute: #a3a3ad; --low: #85858f;
+  --bg: #0b0b0e; --card: #1a1a1f; --card2: #26262d; --text: #f5f5f7; --mute: #a3a3ad; --low: #85858f; --up: #25d798;
   --c: #ff4a3d; --c2: #d63e33; --c3: #6e1f1a; --dim: #3a1715; --soft: #ff9d94; --ink: #fff;
   --top: env(safe-area-inset-top, 0px); --bot: max(env(safe-area-inset-bottom, 0px), 14px);
 }
@@ -25,13 +25,15 @@ svg { display: block; fill: none; stroke: currentColor; stroke-width: 2.2; strok
 
 /* --- главный экран --- */
 .home { padding: 0 12px calc(var(--bot) + 108px); }
-.home .glow { width: 510px; height: 620px; top: -96px; }
+.home .glow { width: 510px; height: min(620px, 41dvh + 270px); top: -96px; }
 .bar { position: relative; z-index: 3; display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: calc(var(--top) + 10px) 4px 0; }
 .tabs { display: flex; gap: 4px; background: rgba(11, 11, 14, .34); border-radius: 23px; padding: 3px; }
 .tabs button { min-width: 50px; height: 40px; padding: 0 12px; border-radius: 20px; font-weight: 500; font-size: 16px; position: relative; }
 .tabs button[aria-pressed=true] { background: var(--text); color: #0b0b0e; }
 .tabs i { position: absolute; left: 50%; bottom: 4px; width: 5px; height: 5px; margin-left: -2.5px; border-radius: 50%; background: currentColor; }
 .tabs i.hollow { background: none; box-shadow: inset 0 0 0 1.3px currentColor; }
+.seg { display: flex; gap: 5px; margin-top: 6px; }
+.seg i { flex: 1; height: 6px; border-radius: 3px; background: linear-gradient(90deg, var(--g) var(--p), var(--d) var(--p)); }
 .hero { position: relative; height: clamp(210px, 41dvh, 344px); margin-top: 6px; }
 .hero img { position: absolute; left: 0; right: 0; bottom: 0; margin: auto; max-width: 100%; height: 100%; object-fit: contain; object-position: 50% 100%; }
 .hero::after { content: ''; position: absolute; left: -12px; right: -12px; bottom: -170px; height: 350px; background: linear-gradient(rgba(11, 11, 14, 0), var(--bg) 46%); }
@@ -88,10 +90,13 @@ svg { display: block; fill: none; stroke: currentColor; stroke-width: 2.2; strok
 .dial em { position: absolute; top: 34px; width: 60px; margin-left: -30px; text-align: center; font-style: normal; font-size: 14px; color: var(--mute); }
 .scale { position: relative; z-index: 2; }
 .pin { position: absolute; z-index: 3; left: 50%; width: 4px; height: 36px; margin-left: -2px; border-radius: 2px; background: var(--c); pointer-events: none; }
+.prev b { font-weight: 500; color: var(--text); }
+.prev .aim { display: block; }
 .prev { position: relative; z-index: 2; text-align: center; font-size: 15px; line-height: 1.3; color: var(--mute); min-height: 20px; margin: 2px 0 10px; text-wrap: balance; }
 .sets { position: relative; z-index: 2; display: flex; gap: 7px; margin-bottom: 4px; }
 .tile { flex: 1 1 0; min-width: 0; height: 80px; border-radius: 26px; background: var(--card); color: var(--low); font-weight: 600; font-size: 28px; line-height: 1; text-align: center; display: grid; place-content: center; }
 .tile small { display: block; font-weight: 400; font-size: 14px; margin-top: 6px; color: inherit; }
+.tile.now small { font-weight: 500; font-size: 15px; }
 .tile.ok { background: var(--dim); color: var(--soft); }
 .tile.now { flex: 0 0 156px; background: var(--c); color: var(--ink); display: flex; align-items: center; justify-content: space-between; padding: 0 9px; }
 .tile.now.ok { background: var(--dim); color: var(--soft); box-shadow: inset 0 0 0 2px var(--c); }
@@ -101,20 +106,21 @@ svg { display: block; fill: none; stroke: currentColor; stroke-width: 2.2; strok
 .sets.body .tile.now { flex: 1 1 0; display: grid; padding: 0; }
 
 /* --- итог --- */
-.fin { min-height: 100dvh; display: flex; flex-direction: column; padding: calc(var(--top) + 60px) 14px var(--bot); position: relative; }
-.fin .glow { width: 640px; height: 640px; top: -230px; }
-.fin h1 { position: relative; font-weight: 600; font-size: clamp(44px, 14.5vw, 60px); letter-spacing: -.045em; line-height: .98; padding: 0 10px; }
-.fin .sub { position: relative; padding: 12px 10px 0; opacity: .86; }
-.fin dl { position: relative; display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin-top: 34px; }
-.fin dl div { background: rgba(26, 26, 31, .92); border-radius: 30px; padding: 18px 20px 20px; }
-.fin dt { color: var(--mute); font-size: 15px; }
-.fin dd { font-weight: 600; font-size: 34px; letter-spacing: -.035em; line-height: 1.1; margin-top: 6px; }
-.fin dd small { display: block; font-weight: 400; font-size: 15px; letter-spacing: 0; color: var(--soft); margin-top: 5px; }
-.fin .up { position: relative; background: var(--card); border-radius: 30px; padding: 18px 20px; margin-top: 8px; }
-.fin .up h2 { color: var(--mute); font-size: 15px; margin-bottom: 8px; }
-.fin .up p { display: flex; justify-content: space-between; gap: 12px; padding: 5px 0; font-weight: 500; }
-.fin .up p span { white-space: nowrap; }
-.fin .sp { flex: 1; min-height: 24px; }
+.fin { padding-top: calc(var(--top) + 14px); }
+.fin .glow { height: min(620px, 38dvh + 230px); }
+.fin .hero { height: clamp(180px, 38dvh, 330px); margin-top: 0; }
+.fin .head { margin-top: -96px; }
+.fin .head h1 { font-size: clamp(42px, 13.6vw, 58px); letter-spacing: -.045em; line-height: .98; }
+.fin .sub { margin-top: 12px; color: #cfcfd6; line-height: 1.4; }
+.fin h2 { display: flex; justify-content: space-between; color: var(--mute); font-size: 15px; padding: 10px 12px 2px 8px; }
+.fin .list { margin-top: 10px; border-radius: 30px; }
+.fin .item em { font-style: normal; color: var(--up); margin-left: 8px; }
+.fin .item .w { color: var(--text); }
+.fin .item .w svg { color: var(--up); }
+.best { position: relative; z-index: 2; background: var(--dim); border-radius: 30px; padding: 6px 8px; margin-top: 18px; }
+.best h2 { color: var(--soft); }
+.best .item small { color: var(--soft); }
+.best .item .w { font-weight: 600; font-size: 19px; letter-spacing: -.02em; }
 
 /* --- шторка снизу --- */
 dialog { border: 0; padding: 0; color: var(--text); background: var(--card); width: 100%; max-width: 480px; margin: auto auto 0; border-radius: 34px 34px 0 0; max-height: 86dvh; overscroll-behavior: contain; }
@@ -130,9 +136,14 @@ dialog[open] { animation: up .26s cubic-bezier(.2, .8, .2, 1); }
 .act > svg { flex: none; margin: 0 8px; color: var(--mute); }
 .act small { display: block; font-weight: 400; font-size: 15px; color: var(--low); margin-top: 2px; line-height: 1.3; }
 .act[disabled] { opacity: .45; }
+.pair { margin: 4px 4px 10px; background: var(--bg); }
+.pair button { flex: 1; }
+.pair button:first-child { flex: 1.5; }
 .in .go { margin-top: 12px; background: var(--card2); color: var(--text); }
 #toast { position: fixed; z-index: 20; left: 50%; bottom: calc(var(--bot) + 92px); transform: translate(-50%, 16px); max-width: min(440px, calc(100vw - 32px)); width: max-content; background: #33333c; border-radius: 24px; padding: 13px 20px; opacity: 0; pointer-events: none; transition: .22s; text-align: center; }
 #toast.on { opacity: 1; transform: translate(-50%, 0); }
+#toast.undo { pointer-events: auto; padding: 4px 6px 4px 20px; display: flex; align-items: center; gap: 10px; }
+#toast button { min-height: 44px; padding: 0 14px; font-weight: 600; color: var(--soft); }
 
 /* короткие экраны: iPhone SE и телефон с открытой строкой браузера */
 @media (max-height: 700px) {

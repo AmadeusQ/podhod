@@ -24,6 +24,7 @@ COLORS = {
 }
 SS = 3  # сглаживание краёв
 SIDE = 760  # предел стороны готовой картинки
+RIM = 10  # ширина тёмной каймы вокруг тела, точек исходника
 # полосы-дефекты по краям некоторых исходников: слева, сверху, снизу
 TRIM = {'bench-press-start': (0, 0, 7), 'close-grip-bench-press-start': (0, 0, 35), 'dumbbell-chest-press-end': (0, 5, 0), 'machine-triceps-extension-end': (8, 0, 0)}
 CUT_LEFT = {'seated-leg-press': 45}  # левее этого столбца на исходнике дефект
@@ -197,7 +198,58 @@ def figure(name, marks, shapes):
     al = a[..., None]
     col = np.where(al < .999, np.clip((col - (1 - al) * bg[..., None]) / np.maximum(al, .05), 0, 1), col)  # из края вычтен фон
     t = np.clip((col.max(2, keepdims=True) - .3) / .35, 0, 1)
-    return np.dstack([np.clip(col * (1 + .15 * t) + .012 * (1 - t), 0, 1), a])
+    return rim(np.dstack([np.clip(col * (1 + .15 * t) + .012 * (1 - t), 0, 1), a]), nd.median_filter(rgb.max(2), 3))
+
+
+def disk(r):
+    n = int(r) + 1
+    y, x = np.mgrid[-n:n + 1, -n:n + 1]
+    return y * y + x * x <= r * r
+
+
+def rim(p, lum):
+    """Убирает тёмную кайму вокруг тела: она осталась от чёрного фона, и на цвете фигура похожа на наклейку.
+
+    Тёмная полоска между телом и пустотой стирается, а край тела сглаживается заново. Не трогаются толстые
+    тёмные предметы (шорты, гантели, тренажёр) и тонкие, если они уходят от тела дальше каймы (тросы, рукояти).
+    """
+    a = p[..., 3]
+    body = nd.binary_opening((lum > .40) & (a > .6), iterations=2)
+    lab, c = nd.label(body)  # блестящие трубы тренажёра тоже светлые, но тонкие
+    body = np.isin(lab, 1 + np.where(nd.maximum(nd.distance_transform_edt(body), lab, range(1, c + 1)) > 7)[0])
+    body = nd.binary_propagation(body, mask=(lum > .27) & (a > .5) & nd.binary_dilation(body, iterations=5))
+    far, near = nd.distance_transform_edt(~body, return_indices=True)
+    dark = (a > .35) & ~body
+    thick = nd.binary_opening(dark, disk(RIM * .55))
+    # узкая щель между телом и тренажёром или внутри тренажёра, замкнутая со всех сторон: там тень, а не пустота
+    lab, c = nd.label(np.pad(a < .35, 1, constant_values=True))
+    lab = lab[1:-1, 1:-1]
+    wide = nd.maximum(nd.distance_transform_edt(a < .35), lab, range(1, c + 1))
+    for i in 1 + np.where(wide < RIM * .9)[0]:
+        y, x = np.where(lab == i)
+        if len(y) < 4000:
+            box = np.s_[max(y.min() - RIM, 0):y.max() + RIM, max(x.min() - RIM, 0):x.max() + RIM]
+            round_ = nd.binary_dilation(lab[box] == i, disk(RIM * .8)) & (lab[box] != i)
+            if thick[box][round_].mean() > .3 or dark[box][round_].mean() > .93:
+                hole = nd.binary_dilation(lab[box] == i, iterations=2) & ~body[box]
+                a[box][hole] = 1
+                dark[box][hole] = True
+                p[..., :3][box][hole] *= .6
+    keep = nd.binary_dilation(nd.binary_opening(dark, disk(RIM * .55)), disk(2.5)) & dark
+    keep |= nd.binary_dilation(nd.binary_propagation(dark & (far > RIM + 2), mask=dark & (far > RIM * .45)), disk(2)) & dark
+    band = ~body & (far <= RIM) & (a > 0) & ~keep
+    band &= nd.distance_transform_edt(a >= .35) <= RIM + 2  # только у настоящей пустоты
+    free = ~nd.binary_dilation(keep, disk(2))
+    soft = step(nd.gaussian_filter(body.astype(float), 1.1), .25, .8)
+    edge = (band | (body & (nd.distance_transform_edt(~band) < 3))) & free | band
+    deep = nd.binary_erosion(body, disk(5))
+    d, idx = nd.distance_transform_edt(~deep, return_indices=True)
+    paint = edge & (d < 11)  # край берёт цвет тела чуть глубже, без примеси фона
+    p[..., :3][paint] = p[idx[0], idx[1]][paint][:, :3] * .95
+    p[..., 3] = np.where(edge, np.minimum(a, soft), a)
+    crumbs = (p[..., 3] > .12) & ~big(p[..., 3] > .12, 300)
+    p[..., 3][crumbs] = 0
+    return p
 
 
 def cut(p):

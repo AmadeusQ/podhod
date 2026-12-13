@@ -1,7 +1,7 @@
 // Работа без интернета: приложение и картинки лежат в телефоне.
 // APP, PICS и FILES заполняет tools/stamp.js, руками не править.
-const APP = 'podhod-app-91a5e88853';
-const PICS = 'podhod-pics-160318ddae';
+const APP = 'podhod-app-cb48bfc8b0';
+const PICS = 'podhod-pics-1379f52bf4';
 const FILES = [
  "./",
  "app.css",
