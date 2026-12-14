@@ -1,6 +1,6 @@
-// Экраны: главный, упражнение, итог, прокачка и шторки. Данные и правила лежат в plan.js и logic.js.
+// Экраны: главный, упражнение, итог, прокачка, рост веса и шторки. Данные и правила лежат в plan.js и logic.js.
 import { DAYS, DAY_IDS, EX, FIND, GROUPS, TYPES, counted } from './plan.js';
-import { first, gain, game, grown, key, mondayOf, options, planType, shift, sid, stars, status, step, suggest, summary, today, weekType, weekday, workout } from './logic.js';
+import { beats, first, gain, game, grew, grown, growth, key, mondayOf, options, planType, shift, sid, stars, status, step, suggest, summary, today, weekType, weekday, workout } from './logic.js';
 import { copyFile, data, loadCopy, save } from './store.js';
 
 const $ = s => document.querySelector(s);
@@ -52,6 +52,7 @@ const ICON = {
   stop: '<path d="m4 10.500 4 4 8-9"/>',
   save: '<path d="M10 3v10M6 9.500l4 4 4-4M3.500 13v3.500h13V13"/>',
   load: '<path d="M10 13.500v-10M6 7l4-4 4 4M3.500 13v3.500h13V13"/>',
+  chart: '<path d="M3 16.500h14M4 12l4-4 3 2.500 5.500-6M12.500 4.500h4v4"/>',
   home: '<path d="M3.500 9 10 3.500 16.500 9v7.500h-13z"/>',
 };
 const icon = (n, size = 20) => `<svg width="${size}" height="${size}" viewBox="0 0 20 20" aria-hidden="true">${ICON[n]}</svg>`;
@@ -86,15 +87,15 @@ const hush = () => $('#toast').classList.remove('on', 'undo');
 // --- где мы. Под упражнением и итогом в истории всегда лежит главный, туда и ведёт «назад» ---
 
 // pick: открыт уже записанный подход, weeks: на главном видно листание недель
-const ui = { view: 'home', week: '', day: '', slot: 0, set: 0, pick: false, weeks: false, once: true, draft: {} };
+const ui = { view: 'home', week: '', day: '', slot: 0, set: 0, id: '', pick: false, weeks: false, once: true, draft: {} };
 const items = () => workout(data, ui.week, ui.day);
 const item = () => items().find(x => x.slot === ui.slot);
 
 function show(view, change = {}, how = 'push') {
-  const state = { view, week: change.week ?? ui.week, day: change.day ?? ui.day, slot: change.slot ?? ui.slot };
+  const state = { view, week: change.week ?? ui.week, day: change.day ?? ui.day, slot: change.slot ?? ui.slot, id: change.id ?? ui.id };
   const draw = () => {
     Object.assign(ui, { view, pick: false }, change);
-    ({ home, ex, fin, me, lifted })[view]();
+    ({ home, ex, fin, me, lifted, grows, grow })[view]();
     if (how !== 'keep') scrollTo(0, 0);
   };
   if (how === 'push') history.pushState(state, '');
@@ -112,8 +113,8 @@ const goHome = ({ week, day }) => show('home', { week, day, weeks: false }, 'rep
 addEventListener('popstate', e => {
   if ($('#toast').matches('.undo')) hush();
   if (sheet.open) sheet.close();
-  const { view = 'home', week = ui.week, day = ui.day, slot = 0 } = e.state || {};
-  show(view, { week, day, slot, set: firstOpen(week, day, slot) }, 'none');
+  const { view = 'home', week = ui.week, day = ui.day, slot = 0, id = ui.id } = e.state || {};
+  show(view, { week, day, slot, id, set: firstOpen(week, day, slot) }, 'none');
 });
 
 // --- запись ---
@@ -240,7 +241,7 @@ function home() {
   const right = x => {
     if (x.done && !x.full) return `${x.done} из ${x.sets}`;
     if (x.full) return icon('stop', 18);
-    return EX[x.id].kind === 'body' ? '' : `${kg(suggest(data, week, day, x).w)} кг`;
+    return EX[x.id].kind === 'body' ? '' : `<b>${kg(suggest(data, week, day, x).w)}</b> кг`;
   };
   const plan = x => (x.done ? said(x.id, x.list.filter(Boolean)) : `${sets(x.sets)} по ${x.lo}–${x.hi} раз${x.extra ? ', если\u00a0есть время' : ''}`);
   const kind = weekType(week);
@@ -327,6 +328,19 @@ function run(fig) {
   fig.classList.add('run');
 }
 
+/** Рекорд: фон вспыхивает, на фигуре появляется подход. Сама исчезает и ничего не закрывает. */
+function cheer(set) {
+  const fig = $('.fig'), glow = $('.ex .glow');
+  $('.rec')?.remove();
+  fig.insertAdjacentHTML('afterend', `<p class="rec" role="status"><small>Новый рекорд</small>${said(x.id, [set])}${EX[x.id].kind === 'body' ? ` ${times(set[1])}` : ''}</p>`);
+  const box = fig.getBoundingClientRect(), rec = $('.rec');
+  rec.style.top = `${box.bottom - $('.ex').getBoundingClientRect().top - rec.offsetHeight - 6}px`;
+  rec.addEventListener('animationend', () => rec.remove());
+  glow.classList.remove('flash');
+  void glow.offsetWidth;
+  glow.classList.add('flash');
+}
+
 /** Следующее незаконченное: дальше по списку, потом пропущенные, в конце то, что по желанию. */
 function next(list) {
   const i = list.findIndex(a => a.slot === ui.slot);
@@ -389,7 +403,7 @@ function fin() {
   const won = gain(data, week, day), top = won.muscles.filter(m => m.level > m.was)[0];
   const thumb = id => `<span class="thumb" style="background:${GROUPS[EX[id].group].color}"><img src="${img(id)}" alt=""></span>`;
   app.innerHTML = `<div class="home fin"><div class="glow"></div>
-    <div class="hero"><img src="${img(hero)}" alt=""></div>
+    ${trained(won.muscles) || `<div class="hero"><img src="${img(hero)}" alt=""></div>`}
     <div class="head"><h1>Готово,<br>отдыхай</h1>
       <p class="sub">${DAYS[day].title.replace(' и ', ' и\u00a0')}: ${facts}${s.more ? `<br>На ${nb(big(s.more))}\u00a0кг больше, чем в прошлый раз` : ''}</p></div>
     ${top ? `<button class="lvl" data-do="me" style="${css(GROUPS[top.group])}"><span class="n">${top.level}</span><span><small>Новый уровень</small><b>${GROUPS[top.group].name}</b><small>До ${top.level + 1}-го ещё ${sets(top.left)}</small></span></button>` : ''}
@@ -400,6 +414,17 @@ function fin() {
     ${rest.length ? `<section class="list"><h2><span>Сделано</span>${rest.some(r => r.next) ? '<span>В следующий раз</span>' : ''}</h2>${rest.map(r => `<div class="item">${thumb(r.id)}<span><b>${name(r.id)}</b><small>${said(r.id, r.sets)}${r.record ? '<em>рекорд</em>' : ''}</small></span><span class="w">${r.next ? `${icon('up', 17)}${kg(r.next)} кг` : ''}</span></div>`).join('')}</section>` : ''}
   </div>
   <div class="foot"><button class="go" data-do="back">На главный</button></div>`;
+}
+
+/**
+ * Фигура, на которой горят мышцы этой тренировки. Если работали ноги, видна целиком, иначе крупно по пояс.
+ * Спину, трицепс и заднюю часть ног спереди не видно: когда такой работы больше половины, фигура обманет, и её нет.
+ */
+function trained(muscles) {
+  const lit = FRONT.filter(f => muscles.some(m => m.group === f)), legs = lit.some(f => LEGS.includes(f));
+  const count = list => list.reduce((n, m) => n + m.add, 0), seen = muscles.filter(m => lit.includes(m.group) && m.group !== 'back');
+  if (count(seen) * 2 < count(muscles)) return '';
+  return `<div class="hero lit${legs ? ' legs' : ''}"><img src="img/body/base.webp" alt="">${lit.map((f, i) => `<img class="on" src="img/body/${f}.webp" alt="" style="--i:${i}">`).join('')}</div>`;
 }
 
 // --- прокачка ---
@@ -452,6 +477,7 @@ function me() {
     <header><button class="round" data-do="back" aria-label="Назад">${icon('back')}</button><h1>Прокачка</h1></header>
     <div class="top"><p><b>${g.total}</b>общий уровень</p>${run ? `<p><b>${run}</b>${plural(run, 'неделя', 'недели', 'недель')} подряд${g.weeks ? '' : ', рекорд'}</p>` : ''}</div>
     ${tasks(g.quests, stars(data))}
+    ${risen()}
     ${goal(g)}
     <section class="mus">${g.muscles.map(m => muscle(m)).join('')}</section>
     <div class="note"><b>Как это считается</b>Один подход даёт мышце одно очко, вес не важен. Чем выше уровень, тем ярче она на фигуре. Неделя идёт в серию, если было хотя бы две тренировки. Новые задания приходят в понедельник.</div>
@@ -477,6 +503,112 @@ function lifted() {
   </div>`;
 }
 
+// --- рост веса ---
+
+const dmy = k => `${dm(k)}${k.slice(0, 4) === key(now()).slice(0, 4) ? '' : ` ${k.slice(0, 4)}`}`;
+const minus = v => `${v < 0 ? '−' : ''}${kg(Math.abs(v))}`;
+const plus = v => `${v > 0 ? '+' : ''}${minus(v)}`;
+const unit = (id, v) => (EX[id].kind === 'body' ? times(v) : 'кг');
+/** Вес не изменился: сколько прибавилось повторов за тренировку. */
+const same = l => (l.reps ? `+${l.reps} ${plural(l.reps, 'повтор', 'повтора', 'повторов')}` : 'без изменений');
+/** В скольких упражнениях вес вырос и сколько из них уже можно сравнить. */
+function score(list) {
+  const pairs = list.filter(g => g.up !== null);
+  return { up: pairs.filter(g => g.up > 0).length, of: pairs.length };
+}
+/** Карточка на экране «Прокачка», ведёт к списку упражнений. */
+function risen() {
+  const list = grew(data), { up, of } = score(list);
+  if (!list.length) return '';
+  return `<button class="rise" data-do="grows">${icon('chart', 24)}<span><b>Рост веса</b><small>${of ? `Вырос в ${up} из ${of} ${plural(of, 'упражнения', 'упражнений', 'упражнений')}` : 'По каждому упражнению'}</small></span>${icon('fwd', 18)}</button>`;
+}
+
+/** Точки линии на поле w × h: по ширине время, по высоте вес. */
+function place(list, w, h, [t0, t1], [lo, hi]) {
+  return list.map(p => [t1 > t0 ? (p.t - t0) / (t1 - t0) * w : w, h - (p.v - lo) / (hi - lo || 1) * h]);
+}
+const ends = (list, of) => [Math.min(...list.map(of)), Math.max(...list.map(of))];
+const path = at => at.map(([a, b], i) => `${i ? 'L' : 'M'}${a.toFixed(1)} ${b.toFixed(1)}`).join('');
+
+function grows() {
+  const list = grew(data), { up, of } = score(list);
+  paint(GREY);
+  const mini = ({ main: { list: all }, id, up }) => {
+    const [a, b] = ends(all, p => p.v), at = place(all, 58, 18, ends(all, p => p.t), a === b ? [a - 1, b + 1] : [a, b]);
+    return `<svg class="mini" width="66" height="26" viewBox="-4 -4 66 26" aria-hidden="true" style="color:${up > 0 ? GROUPS[EX[id].group].color : '#85858f'}"><path d="${path(at)}"/><circle cx="${at.at(-1)[0].toFixed(1)}" cy="${at.at(-1)[1].toFixed(1)}" r="3.500"/></svg>`;
+  };
+  const row = g => {
+    const all = g.main.list, was = all[0].v, is = all.at(-1).v;
+    const line = g.up ? `${kg(was)} → ${kg(is)} ${unit(g.id, is)}` : `${kg(is)} ${unit(g.id, is)}${g.up === 0 ? `, ${same(g.main)}` : ''}`;
+    return `<button class="item" data-grow="${g.id}"><span class="thumb" style="background:${GROUPS[EX[g.id].group].color}"><img src="${img(g.id)}" alt=""></span><span><b>${name(g.id)}</b><small>${line}</small></span><span class="w">${g.up === null ? icon('fwd', 18) : `${mini(g)}${g.up ? `<b class="${g.up > 0 ? 'up' : ''}">${plus(g.up)}</b>` : ''}`}</span></button>`;
+  };
+  app.innerHTML = `<div class="home grows"><div class="glow"></div>
+    <header><button class="round" data-do="back" aria-label="Назад">${icon('back')}</button><h1>Рост веса</h1></header>
+    ${of ? `<p class="sum"><b>${up}</b>из ${of} ${plural(of, 'упражнения', 'упражнений', 'упражнений')} тяжелее, чем в начале</p>` : `<p class="sum text">${list.length ? 'Сравнение появится, когда упражнение повторится. Объёмные и силовые недели сравниваются отдельно' : 'Здесь появится каждое упражнение, которое ты запишешь'}</p>`}
+    ${list.length ? `<section class="list">${list.map(row).join('')}</section>` : ''}
+  </div>`;
+}
+
+/** Ровные деления для оси: не больше пяти линий. */
+function scale(all) {
+  const [lo, hi] = ends(all, v => v), s = (all.every(Number.isInteger) ? [1, 2, 5, 10, 20, 50, 100] : [2.5, 5, 10, 25, 50, 100]).find(v => Math.ceil(hi / v) - Math.floor(lo / v) <= 4) || 200;
+  let a = Math.floor(lo / s), b = Math.ceil(hi / s);
+  if (b - a < 2) [a, b] = [Math.max(0, a - 1), b + 1];
+  return Array.from({ length: b - a + 1 }, (_, i) => +((a + i) * s).toFixed(2));
+}
+// первая линия цвета мышцы, остальные спокойные и с пустыми точками, чтобы отличались не только цветом
+const tone = i => ['var(--c)', '#a3a3ad', '#f5f5f7'][i];
+let dots = []; // точки открытого графика: где стоят и какая это запись
+
+function chart(g) {
+  const W = Math.min(app.clientWidth, 480) - 24 - 32, H = 150, L = 36, R = 16 + 10 * Math.max(...g.lines.map(l => kg(l.list.at(-1).v).length)), T = 10, body = EX[g.id].kind === 'body';
+  const all = g.lines.flatMap(l => l.list), time = ends(all, p => p.t), marks = scale(all.map(p => p.v)), y = v => T + H - (v - marks[0]) / (marks.at(-1) - marks[0]) * H;
+  dots = [];
+  // подписи у концов линий не должны наезжать друг на друга
+  const tags = g.lines.map((l, i) => ({ i, v: l.list.at(-1).v, y: y(l.list.at(-1).v), x: place(l.list, W - L - R, H, time, [0, 1]).at(-1)[0] + L + 11 })).sort((a, b) => a.y - b.y);
+  tags.forEach((t, i) => { if (i) t.y = Math.max(t.y, tags[i - 1].y + 18); });
+  const over = Math.max(0, tags.at(-1).y - (T + H));
+  const lines = g.lines.map((l, i) => {
+    const at = place(l.list, W - L - R, H, time, [marks[0], marks.at(-1)]).map(([a, b]) => [a + L, b + T]), many = l.list.length > 16;
+    dots.push(...at.map(([a, b], n) => ({ x: a, y: b, p: l.list[n], i })));
+    return `<path d="${path(at)}" stroke="${tone(i)}"/>${at.map(([a, b], n) => many && n < at.length - 1 ? '' : `<circle cx="${a.toFixed(1)}" cy="${b.toFixed(1)}" r="4.5" ${i ? `fill="#1a1a1f" stroke="${tone(i)}"` : `fill="${tone(i)}" stroke="#1a1a1f"`}/>`).join('')}`;
+  }).reverse().join('');
+  const days = [...new Set([all.find(p => p.t === time[0]).day, all.find(p => p.t === time[1]).day])];
+  return `<svg id="chart" width="${W}" height="${T + H + 30}" viewBox="0 0 ${W} ${T + H + 30}" role="img" aria-label="График: ${g.lines.map(l => `по ${l.lo}–${l.hi} раз от ${kg(l.list[0].v)} до ${kg(l.list.at(-1).v)} ${body ? 'повторов' : 'кг'}`).join(', ')}">
+    ${marks.map(v => `<path class="grid" d="M${L} ${y(v).toFixed(1)}H${W - R}"/><text x="0" y="${(y(v) + 5).toFixed(1)}">${kg(v)}</text>`).join('')}
+    <path class="pin" id="pin" d=""/>${lines}<circle id="spot" r="0"/>
+    ${tags.map(t => `<text class="${t.i ? 'b' : 'a'}" x="${t.x.toFixed(1)}" y="${(t.y - over + 6).toFixed(1)}">${kg(t.v)}</text>`).join('')}
+    <text x="${L}" y="${T + H + 26}">${dm(days[0], SHORT)}${time[1] - time[0] > 330 * 864e5 ? ` ${days[0].slice(0, 4)}` : ''}</text>${days[1] ? `<text x="${W - R}" y="${T + H + 26}" text-anchor="end">${dm(days[1], SHORT)}</text>` : ''}</svg>`;
+}
+
+function grow() {
+  const g = growth(data, ui.id), e = EX[ui.id], body = e.kind === 'body';
+  paint(GROUPS[e.group]);
+  const top = g.list.flatMap(p => p.sets).sort((a, b) => (body ? 0 : b[0] - a[0]) || b[1] - a[1])[0];
+  const weeks = g.list.length > 1 ? Math.round((g.list.at(-1).t - g.list[0].t) / 6048e5) : 0;
+  const tint = p => g.lines.findIndex(l => l.lo === p.lo && l.hi === p.hi);
+  const dot = i => `<i class="dot${i ? ' ring' : ''}" style="color:${i < 0 ? '#85858f' : tone(i)}"></i>`;
+  const legend = l => `<div>${dot(g.lines.indexOf(l))}<span>По ${l.lo}–${l.hi} раз</span>${l.up === null ? '<em>пока одна запись</em>' : `<em>${l.up ? `${kg(l.list[0].v)} → ` : ''}${kg(l.list.at(-1).v)}${l.up ? '' : ` ${unit(g.id, l.list.at(-1).v)}`}</em><b class="${l.up > 0 || l.reps ? 'up' : ''}">${l.up ? `${plus(l.up)} ${body ? '' : 'кг'}` : same(l)}</b>`}</div>`;
+  app.innerHTML = `<div class="home grow"><div class="glow"></div>
+    <header><button class="round" data-do="back" aria-label="Назад">${icon('back')}</button><h1>${body ? 'Рост повторов' : 'Рост веса'}</h1></header>
+    <div class="top"><img src="${img(ui.id)}" alt=""><div><h2>${name(ui.id)}</h2>${top ? `<p class="max"><b>${body ? top[1] : kg(top[0])}</b>${body ? times(top[1]) : 'кг'}</p><p class="when">${body ? 'Лучший подход' : `Лучший вес, на ${top[1]} ${times(top[1])}`}</p>` : ''}</div></div>
+    ${g.list.length > 1 ? `<section class="card"><h2 id="read"><span>${body ? 'Лучший подход' : 'Рабочий вес'}</span><span>${weeks ? `за ${weeks} ${plural(weeks, 'неделю', 'недели', 'недель')}` : ''}</span></h2>${chart(g)}<div class="keys">${g.lines.map(legend).join('')}</div></section>` : `<div class="note">${g.list.length ? 'График появится, когда запишешь это упражнение ещё раз.' : 'Записей пока нет. График появится, когда сделаешь это упражнение.'}</div>`}
+    ${g.list.length ? `<section class="list">${[...g.list].reverse().map(p => `<div class="row"><b>${said(g.id, p.sets)}<small>${g.lines.length > 1 ? dot(tint(p)) : ''}${dmy(p.day)}</small></b>${p.record ? '<em>рекорд</em>' : ''}</div>`).join('')}</section>` : ''}
+  </div>`;
+}
+/** Палец на графике: показывает ближайшую запись в строке над ним. */
+function point(e) {
+  const svg = e.target.closest('#chart');
+  if (!svg || (e.type === 'pointermove' && !e.buttons)) return;
+  const box = svg.getBoundingClientRect(), px = e.clientX - box.left, py = e.clientY - box.top;
+  const d = dots.reduce((a, b) => (Math.hypot(b.x - px, (b.y - py) / 2) < Math.hypot(a.x - px, (a.y - py) / 2) ? b : a));
+  $('#pin').setAttribute('d', `M${d.x} 10V160`);
+  for (const [k, v] of [['cx', d.x], ['cy', d.y], ['r', 9], ['stroke', tone(d.i)]]) $('#spot').setAttribute(k, v);
+  $('#read').innerHTML = `<span>${dmy(d.p.day)}</span><span class="v">${said(ui.id, d.p.sets)}</span>`;
+}
+for (const type of ['pointerdown', 'pointermove']) document.addEventListener(type, point);
+addEventListener('resize', () => ui.view === 'grow' && grow());
+
 // --- шторки ---
 
 function drawer(html) {
@@ -487,9 +619,10 @@ function drawer(html) {
 const act = (what, ic, title, sub, off = false) => `<button class="act" data-do="${what}"${off ? ' disabled' : ''}>${icon(ic, 22)}<span>${title}<small>${sub}</small></span></button>`;
 
 function more() {
-  const left = x.list.filter(s => !s).length;
+  const left = x.list.filter(s => !s).length, seen = growth(data, x.id).list.length;
   drawer(`<h2 id="sheet-title">${name(x.id)}</h2>
     ${act('all', 'stop', left < x.list.length ? 'Записать оставшиеся подходы' : 'Записать все подходы сразу', 'С весом и повторами, которые предложены', !left)}
+    ${act('grow', 'chart', EX[x.id].kind === 'body' ? 'Рост повторов' : 'Рост веса', seen ? 'График и все прошлые записи' : 'Появится после первой записи', !seen)}
     ${act('stop', 'flag', 'Закончить тренировку', 'Несделанное останется пустым', !items().some(i => i.done))}`);
 }
 function tech() {
@@ -512,6 +645,7 @@ function menu() {
   drawer(`<h2 id="sheet-title">Недели и записи</h2>
     ${away ? act('today', 'week', 'Вернуться к этой неделе', `Сейчас открыта ${span(ui.week)}`) : act('weeks', 'week', 'Другие недели', 'Прошлые тренировки и что будет дальше')}
     <p>${n ? `В этом телефоне ${n} ${plural(n, 'тренировка', 'тренировки', 'тренировок')}. ` : 'Пока пусто. '}Записи хранятся только здесь и никуда не отправляются.</p>
+    ${act('grows', 'chart', 'Рост веса', 'По каждому упражнению', !n)}
     ${act('copy', 'save', 'Сохранить копию', copy ? `Последняя от ${dm(copy)}` : 'Файл, из которого всё можно вернуть', !n)}
     ${act('load', 'load', 'Загрузить копию', 'Добавится к тому, что уже есть')}
     ${standalone ? '' : act('howto', 'home', 'Поставить на телефон', 'Чтобы открывалось как приложение')}`);
@@ -604,6 +738,14 @@ const DO = {
   back: () => history.back(),
   me: () => show('me'),
   lifted: () => show('lifted'),
+  grows() {
+    if (sheet.open) sheet.close();
+    show('grows');
+  },
+  grow() {
+    sheet.close();
+    show('grow', { id: x.id });
+  },
   move() {
     const fig = $('.fig');
     if (still.matches) fig.classList.toggle('show');
@@ -615,7 +757,9 @@ const DO = {
     keep();
     tick();
     wrote = performance.now();
+    const i = ui.set;
     DO.ok();
+    if (beats(data, ui.week, ui.day, x, i)) cheer(x.list[i]);
   },
   /** К следующему незаписанному подходу, а если таких нет, к списку. */
   ok() {
@@ -652,6 +796,7 @@ const DO = {
     hush();
   },
   undo() {
+    $('.rec')?.remove();
     const [w, r] = x.list[ui.set];
     put(x, ui.set, null);
     delete session().end;
@@ -763,6 +908,7 @@ document.addEventListener('click', e => {
   else if (d.day) show('home', { day: d.day }, 'replace');
   else if (d.week) show('home', { week: shift(ui.week, +d.week) }, 'replace');
   else if (d.open) open(+d.open);
+  else if (d.grow) show('grow', { id: d.grow });
   else if (d.swap) setSwap(d.swap);
   else if (d.add || d.rep) held ? (held = false) : press(d);
   else if (d.set) {
@@ -774,10 +920,10 @@ document.addEventListener('click', e => {
 addEventListener('podhod:data', () => show(ui.view, {}, 'keep'));
 
 // приложение висит в памяти днями: если вернулись уже в другой день, показать его тренировку
-let seen = key(now());
+let opened = key(now());
 document.addEventListener('visibilitychange', () => {
-  if (document.visibilityState !== 'visible' || key(now()) === seen) return;
-  seen = key(now());
+  if (document.visibilityState !== 'visible' || key(now()) === opened) return;
+  opened = key(now());
   if (ui.view === 'home') goHome(today(data, now()));
 });
 

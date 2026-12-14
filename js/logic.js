@@ -170,6 +170,53 @@ function record(data, k, { id, list }) {
   return gain > 1 + 1e-6 ? { set: now.s, gain } : null;
 }
 
+/** Подход i сам по себе рекорд: лучше всех прежних тренировок и всех других подходов сегодня. */
+export function beats(data, week, day, x, i) {
+  const set = x.list[i], rest = x.list.filter((s, n) => s && n !== i);
+  return !!record(data, sid(week, day), { id: x.id, list: [set] }) && (!rest.length || best(x.id, [set]).score > best(x.id, rest).score + 1e-6);
+}
+
+/** Когда была тренировка: t для порядка и day для показа. Если время не записано, берётся день по плану. */
+function dated(k, s) {
+  const plan = shift(k.slice(0, 10), DAYS[k.slice(11)].at ?? 6);
+  return { t: s.from ?? utc(plan), day: s.from ? key(new Date(s.from)) : plan };
+}
+
+/**
+ * Все записи упражнения по порядку. v: рабочий вес, а без веса лучшие повторы. lo и hi: сколько раз было по плану.
+ * record: подход лучше всех прежних, по тому же правилу, что и в итоге.
+ */
+export function history(data, id) {
+  let high = 0;
+  return Object.entries(data.sessions).sort(([a], [b]) => at(a) - at(b)).flatMap(([k, s]) => Object.entries(s.slots).filter(([, x]) => x.id === id && filled(x).length).map(([slot, x]) => {
+    const sets = filled(x), { score } = best(id, sets), { lo, hi } = DAYS[k.slice(11)][planType(k.slice(0, 10), k.slice(11))][slot];
+    const record = high > 0 && score / Math.max(high, 1) > 1 + 1e-6;
+    high = Math.max(high, score);
+    return { k, ...dated(k, s), sets, lo, hi, v: EX[id].kind === 'body' ? Math.max(...sets.map(([, r]) => r)) : top(sets), record };
+  })).sort((a, b) => a.t - b.t);
+}
+
+/**
+ * Рост упражнения. Вес на 3 раза и на 10 раз сравнивать нельзя, поэтому записи разложены по числу повторов из плана (lines).
+ * main: линия, по которой судим о росте: самая тяжёлая из тех, где уже есть что сравнить. up: на сколько она выросла, иначе null.
+ * reps у линии: вес тот же, но повторов за тренировку стало больше на столько.
+ */
+export function growth(data, id) {
+  const list = history(data, id), by = {};
+  for (const x of list) (by[`${x.lo}–${x.hi}`] ??= { lo: x.lo, hi: x.hi, list: [] }).list.push(x);
+  const lines = Object.values(by).sort((a, b) => b.list.length - a.list.length).slice(0, 3).sort((a, b) => a.lo - b.lo || a.hi - b.hi);
+  const reps = p => p.sets.reduce((n, [, r]) => n + r, 0);
+  for (const l of lines) {
+    const a = l.list[0], b = l.list.at(-1);
+    l.up = l.list.length > 1 ? b.v - a.v : null;
+    l.reps = l.up === 0 && a.sets.length === b.sets.length ? Math.max(0, reps(b) - reps(a)) : 0;
+  }
+  const main = lines.find(l => l.up !== null) || lines[0];
+  return { id, list, lines, main, up: main?.up ?? null };
+}
+/** Все упражнения, которые хоть раз записаны, по группам мышц. */
+export const grew = data => Object.keys(GROUPS).flatMap(g => Object.keys(EX).filter(id => EX[id].group === g)).map(id => growth(data, id)).filter(g => g.list.length);
+
 /**
  * Итог тренировки. rows: сделанные упражнения, у каждого подходы, вес на следующий раз (next) и рекорд.
  * more: на сколько кг больше прошлого раза. Сравниваются только упражнения, которые были оба раза.
@@ -220,8 +267,7 @@ function diary(data) {
     }
     const sets = {}, slots = Object.values(s.slots).filter(x => EX[x.id] && filled(x).length);
     for (const x of slots) sets[EX[x.id].group] = (sets[EX[x.id].group] || 0) + filled(x).length;
-    const plan = shift(k.slice(0, 10), DAYS[k.slice(11)].at ?? 6);
-    return { k, t: s.from ?? utc(plan), day: s.from ? key(new Date(s.from)) : plan, sets, kg: tonnage(slots.map(x => ({ id: x.id, list: x.sets }))), real: !!s.end || slots.length >= 3, up: rows.filter(x => grown(x) !== null).length, records, spare: rows.filter(x => x.extra && x.full).length };
+    return { k, ...dated(k, s), sets, kg: tonnage(slots.map(x => ({ id: x.id, list: x.sets }))), real: !!s.end || slots.length >= 3, up: rows.filter(x => grown(x) !== null).length, records, spare: rows.filter(x => x.extra && x.full).length };
   }).sort((a, b) => a.t - b.t || (a.k < b.k ? -1 : 1));
 }
 const total = (list, group) => list.reduce((n, x) => n + (x.sets[group] || 0), 0);

@@ -2,7 +2,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { existsSync, readdirSync, readFileSync } from 'node:fs';
 import { DAYS, EX, GROUPS, THINGS } from '../js/plan.js';
-import { clean, empty, gain, game, levelOf, merge, mondayOf, need, options, shift, sid, stars, status, suggest, summary, today, tonnage, weekType, workout } from '../js/logic.js';
+import { beats, clean, empty, gain, game, grew, growth, history, levelOf, merge, mondayOf, need, options, shift, sid, stars, status, suggest, summary, today, tonnage, weekType, workout } from '../js/logic.js';
 
 const V = '2026-12-14', S = '2026-12-21', V2 = '2026-12-28';
 const at = s => new Date(`${s}T18:00`);
@@ -374,4 +374,64 @@ test('список файлов для работы без интернета с
     assert.match(files[f], /^[0-9a-f]{12}$/, f);
   }
   for (const f of [...readdirSync('img/exercises').map(x => `img/exercises/${x}`), ...readdirSync('img/body').map(x => `img/body/${x}`), ...readdirSync('js').map(x => `js/${x}`)]) assert.ok(listed.includes(f), f);
+});
+
+test('рост: записи по порядку, объёмные и силовые недели сравниваются отдельно', () => {
+  const data = log(log(log(log(empty(), V, 'mon', 0, '40x10 40x10 40x10 40x10'), S, 'mon', 0, '47.5x5 47.5x5 47.5x4 45x5'), V2, 'mon', 0, '42.5x9 42.5x8'), '2027-01-04', 'mon', 0, '50x4');
+  const g = growth(data, 'bench-press');
+  assert.deepEqual(g.list.map(x => x.v), [40, 47.5, 42.5, 50]);
+  assert.deepEqual(g.list.map(x => x.day), [V, S, V2, '2027-01-04']);
+  assert.deepEqual(g.lines.map(l => [l.lo, l.hi, l.list.length, l.up]), [[3, 5, 2, 2.5], [8, 10, 2, 2.5]]);
+  assert.equal(g.main.lo, 3);
+  assert.equal(g.up, 2.5);
+});
+
+test('рост: пока сравнить не с чем, его нет, а первая же пара записей его даёт', () => {
+  const data = log(log(empty(), V, 'mon', 0, '40x10'), S, 'mon', 0, '47.5x5');
+  assert.equal(growth(data, 'bench-press').up, null);
+  log(data, V2, 'mon', 0, '37.5x10');
+  const g = growth(data, 'bench-press');
+  assert.equal(g.main.lo, 8);
+  assert.equal(g.up, -2.5);
+  assert.deepEqual(growth(empty(), 'bench-press'), { id: 'bench-press', list: [], lines: [], main: undefined, up: null });
+});
+
+test('рост: без веса считаются повторы, лёгкий день попадает к тем же повторам, день берётся по времени записи', () => {
+  const data = log(log(empty(), V, 'mon', 5, '0x10 0x12 0x9', 'hanging-leg-raise'), V2, 'mon', 5, '0x13 0x11', 'hanging-leg-raise');
+  assert.equal(growth(data, 'hanging-leg-raise').up, 1);
+  const slot = (week, day) => workout(empty(), week, day).find(x => x.id === 'lateral-raises').slot;
+  log(log(data, S, 'fri', slot(S, 'fri'), '8x15'), S, 'extra', slot(S, 'extra'), '9x15');
+  data.sessions[sid(S, 'extra')].from = +new Date('2026-12-27T12:00');
+  const g = growth(data, 'lateral-raises');
+  assert.equal(g.lines.length, 1);
+  assert.deepEqual(g.list.map(x => x.day), ['2026-12-25', '2026-12-27']);
+});
+
+test('рост: рекорды те же, что в итоге тренировки, а в общем списке только записанное', () => {
+  const data = empty(), weeks = [V, S, V2, '2027-01-04', '2027-01-11'];
+  weeks.forEach((week, i) => ['mon', 'wed', 'fri'].forEach(day => {
+    for (const x of workout(data, week, day)) log(data, week, day, x.slot, `${20 + (i * 7 + x.slot * 3) % 11}x${x.lo} 20x${x.hi}`);
+  }));
+  for (const week of weeks) for (const day of ['mon', 'wed', 'fri']) for (const r of summary(data, week, day).rows) {
+    assert.equal(history(data, r.id).find(x => x.k === sid(week, day)).record, !!r.record, `${week} ${day} ${r.id}`);
+  }
+  const list = grew(data);
+  assert.ok(list.length > 20 && list.every(g => g.list.length));
+  assert.equal(new Set(list.map(g => g.id)).size, list.length);
+  assert.deepEqual(grew(empty()), []);
+});
+
+test('рекорд сразу: только подход лучше всех прежних и всех сегодняшних, первый раз не считается', () => {
+  const data = log(empty(), V, 'mon', 0, '40x10 40x9');
+  const won = i => beats(data, V2, 'mon', item(data, V2, 'mon', 0), i);
+  assert.equal(beats(data, V, 'mon', item(data, V, 'mon', 0), 0), false);
+  log(data, V2, 'mon', 0, '42.5x10 42.5x10 45x10 40x10');
+  assert.deepEqual([0, 1, 2, 3].map(won), [false, false, true, false]);
+  log(data, V2, 'mon', 0, '42.5x10');
+  assert.equal(won(0), true);
+  log(data, V2, 'mon', 0, '40x10');
+  assert.equal(won(0), false);
+  log(data, V, 'mon', 5, '0x10', 'hanging-leg-raise');
+  log(data, V2, 'mon', 5, '0x11', 'hanging-leg-raise');
+  assert.equal(beats(data, V2, 'mon', item(data, V2, 'mon', 5), 0), true);
 });
