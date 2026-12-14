@@ -66,8 +66,6 @@ export function today(data, now) {
 // --- веса ---
 
 const STEP = { bar: 2.5, machine: 2.5, db: 1, body: 0 };
-/** Деление шкалы: диски только по 2,5, гантели и плиты тренажёров бывают любые. */
-export const TICK = { bar: 2.5, machine: 0.5, db: 0.5 };
 export const step = id => STEP[EX[id].kind];
 
 // расчётный максимум на один раз по формуле Эпли
