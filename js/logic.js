@@ -1,5 +1,5 @@
 // Правила: какая сегодня неделя и тренировка, какой вес предложить. Без экрана и без памяти телефона.
-import { DAYS, DAY_IDS, EX, START } from './plan.js';
+import { DAYS, DAY_IDS, EX, GROUPS, START, THINGS } from './plan.js';
 
 // --- даты. Неделя задаётся своим понедельником, строкой ГГГГ-ММ-ДД по местному времени ---
 
@@ -189,6 +189,131 @@ export function summary(data, week, day) {
     minutes: minutes >= 10 && minutes <= 240 ? minutes : null,
     rows: list.map(x => ({ id: x.id, sets: x.list.filter(Boolean), next: EX[x.id].kind === 'body' ? null : grown(x), record: record(data, k, x) })),
   };
+}
+
+// --- прокачка: уровни мышц, недели подряд и всё поднятое. Считается из записей, отдельно ничего не хранится ---
+
+/** Сколько подходов нужно на уровень: 1, 2, 6, 14, 24, 38, 54... Каждый следующий дороже. */
+export const need = level => (level > 0 ? Math.max(1, Math.ceil(1.5 * (level - 1) ** 2)) : 0);
+export function levelOf(sets) {
+  let level = 0;
+  while (sets >= need(level + 1)) level++;
+  return level;
+}
+/** Уровень мышцы, какая часть пути до следующего пройдена и сколько подходов осталось. */
+function muscle(group, sets) {
+  const level = levelOf(sets), from = need(level), to = need(level + 1);
+  return { group, sets, level, part: (sets - from) / (to - from), left: to - sets };
+}
+
+/**
+ * Тренировки по порядку: когда была, подходы по мышцам и кг. Если время не записано, берётся день по плану.
+ * up: в скольких упражнениях заработана прибавка веса, records: сколько рекордов, spare: сделано ли упражнение «если есть время».
+ */
+function diary(data) {
+  const top = {}; // лучший подход каждого упражнения до этой тренировки, в том же порядке, что и в record
+  return Object.entries(data.sessions).filter(([, s]) => begun(s)).sort(([a], [b]) => at(a) - at(b)).map(([k, s]) => {
+    const rows = workout(data, k.slice(0, 10), k.slice(11)).filter(x => x.done);
+    let records = 0;
+    for (const x of rows) {
+      const { score } = best(x.id, x.list.filter(Boolean));
+      if (top[x.id] && score / Math.max(top[x.id], 1) > 1 + 1e-6) records++;
+      top[x.id] = Math.max(top[x.id] || 0, score);
+    }
+    const sets = {}, slots = Object.values(s.slots).filter(x => EX[x.id] && filled(x).length);
+    for (const x of slots) sets[EX[x.id].group] = (sets[EX[x.id].group] || 0) + filled(x).length;
+    const plan = shift(k.slice(0, 10), DAYS[k.slice(11)].at ?? 6);
+    return { k, t: s.from ?? utc(plan), day: s.from ? key(new Date(s.from)) : plan, sets, kg: tonnage(slots.map(x => ({ id: x.id, list: x.sets }))), real: !!s.end || slots.length >= 3, up: rows.filter(x => grown(x) !== null).length, records, spare: rows.filter(x => x.extra && x.full).length };
+  }).sort((a, b) => a.t - b.t || (a.k < b.k ? -1 : 1));
+}
+const total = (list, group) => list.reduce((n, x) => n + (x.sets[group] || 0), 0);
+
+/** Недели, где было хотя бы две тренировки: сколько идёт подряд и лучшая серия. Текущая неделя серию не рвёт. */
+function streak(list, now) {
+  const count = {};
+  for (const x of list) if (x.real) count[x.k.slice(0, 10)] = (count[x.k.slice(0, 10)] || 0) + 1;
+  const here = mondayOf(now);
+  let run = 0, best = 0, prev = '';
+  for (const week of Object.keys(count).filter(w => count[w] >= 2 && w <= here).sort()) {
+    run = prev && shift(prev, 7) === week ? run + 1 : 1;
+    best = Math.max(best, run);
+    prev = week;
+  }
+  return { weeks: prev === here || prev === shift(here, -7) ? run : 0, best };
+}
+
+/** Где на этой неделе взять подходы на мышцу: must в обязательных упражнениях, more сверх них (день, первый по порядку). */
+function supply(week, group) {
+  let must = 0, more = null;
+  for (const day of DAY_IDS) {
+    const rows = DAYS[day][planType(week, day)];
+    rows.forEach((r, i) => {
+      if (EX[r.id].group !== group) return;
+      if (day !== 'extra' && i < rows.length - 1) must += r.sets;
+      else more ??= { day, sets: r.sets };
+    });
+  }
+  return { group, must, more };
+}
+
+/**
+ * Три задания недели: прийти на все тренировки, подтянуть отстающую мышцу и третье, которое меняется.
+ * Зависят только от записей до этой недели, поэтому посреди недели не меняются.
+ */
+export function quests(list, week) {
+  const i = Math.round((utc(week) - utc(START)) / 6048e5), turn = n => ((i % n) + n) % n;
+  const old = list.filter(x => x.k < week), own = list.filter(x => x.k.startsWith(week));
+  const sum = (a, f) => a.reduce((n, x) => n + x[f], 0);
+  // одна из трёх самых отстающих, на которую в эту неделю можно сделать больше обязательного
+  const weak = Object.keys(GROUPS).map(g => ({ ...supply(week, g), had: total(old, g) })).filter(g => g.more).sort((a, b) => a.had - b.had || a.must - b.must)[turn(3)];
+  // сколько просить: столько же, сколько обычно выходило за последние четыре недели с тренировками
+  const weeks = [...new Set(old.map(x => x.k.slice(0, 10)))].slice(-4);
+  const usual = (f, lo, hi, start) => (weeks.length < 2 ? start : Math.min(hi, Math.max(lo, Math.round(sum(old.filter(x => weeks.includes(x.k.slice(0, 10))), f) / weeks.length))));
+  let kind = ['up', 'records', 'spare'][turn(3)];
+  if (kind === 'records' && weeks.length < 2) kind = 'up'; // рекорд ещё не с чем сравнить
+  return [
+    { kind: 'days', n: own.filter(x => x.real).length, of: 3 },
+    { kind: 'muscle', group: weak.group, must: weak.must, more: weak.more, n: total(own, weak.group), of: weak.must + weak.more.sets },
+    { kind, n: sum(own, kind), of: { up: usual('up', 2, 6, 3), records: usual('records', 1, 5, 2), spare: 2 }[kind] },
+  ].map(q => ({ ...q, n: Math.min(q.n, q.of), done: q.n >= q.of }));
+}
+
+/** Всё для экрана прокачки. things: что уже перевесил и когда, свежие первыми; next: следующая цель. */
+export function game(data, now) {
+  const list = diary(data), kg = list.reduce((s, x) => s + x.kg, 0);
+  const muscles = Object.keys(GROUPS).map(g => muscle(g, total(list, g))).sort((a, b) => b.level - a.level || b.part - a.part);
+  const things = [];
+  let sum = 0;
+  for (const x of list) {
+    sum += x.kg;
+    while (things.length < THINGS.length && sum >= THINGS[things.length][0] * 1000) things.push({ t: THINGS[things.length][0], name: THINGS[things.length][1], day: x.day });
+  }
+  const goal = THINGS[things.length], from = things.at(-1)?.t ?? 0;
+  const recent = list.filter(x => x.kg).slice(-6), usual = recent.reduce((s, x) => s + x.kg, 0) / (recent.length || 1);
+  return {
+    muscles, total: muscles.reduce((n, m) => n + m.level, 0), kg, ...streak(list, now), things: things.reverse(), quests: quests(list, mondayOf(now)),
+    next: goal ? { t: goal[0], name: goal[1], left: goal[0] * 1000 - kg, part: (kg / 1000 - from) / (goal[0] - from), trips: usual ? Math.ceil((goal[0] * 1000 - kg) / usual) : null } : null,
+  };
+}
+
+/** Сколько заданий выполнено за всё время. Отдельно от game, потому что пересчитывает каждую неделю. */
+export function stars(data) {
+  const list = diary(data);
+  return [...new Set(list.map(x => x.k.slice(0, 10)))].reduce((n, week) => n + quests(list, week).filter(q => q.done).length, 0);
+}
+
+/** Что дала одна тренировка. muscles: прибавка и уровень каждой мышцы (was прежний, before доля полоски до тренировки), thing: что перевесил, quests: какие задания недели она закрыла, all: закрыты ли теперь все. */
+export function gain(data, week, day) {
+  const list = diary(data), i = list.findIndex(x => x.k === sid(week, day));
+  if (i < 0) return { muscles: [], thing: null, quests: [], all: false };
+  const old = list.slice(0, i), kg = old.reduce((s, x) => s + x.kg, 0), after = kg + list[i].kg;
+  const muscles = Object.entries(list[i].sets).map(([g, add]) => {
+    const a = muscle(g, total(old, g)), b = muscle(g, a.sets + add);
+    return { ...b, add, was: a.level, before: b.level > a.level ? 0 : a.part };
+  }).sort((a, b) => b.add - a.add);
+  const thing = THINGS.filter(([t]) => kg < t * 1000 && after >= t * 1000).at(-1);
+  const then = quests(old, week), tasks = quests(list.slice(0, i + 1), week);
+  return { muscles, kg: after, thing: thing ? { t: thing[0], name: thing[1] } : null, quests: tasks.filter((q, n) => q.done && !then[n].done), all: tasks.every(q => q.done) };
 }
 
 // --- копия данных ---

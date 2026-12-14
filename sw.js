@@ -1,19 +1,28 @@
 // Работа без интернета: приложение и картинки лежат в телефоне.
 // APP, PICS и FILES (файл и отпечаток его содержимого) заполняет tools/stamp.js, руками не править.
-const APP = 'podhod-app-3b9d2ea51c';
+const APP = 'podhod-app-3e56a9b105';
 const PICS = 'podhod-pics-279919e21b';
 const FILES = {
  "./": "f8b6359f9006",
- "app.css": "4518812f8776",
+ "app.css": "604dc1a30bb6",
  "manifest.webmanifest": "8b68a6aae3f4",
- "js/app.js": "8ed47d6bdb26",
- "js/logic.js": "1b9fe4886f6d",
- "js/plan.js": "698200a1d1b1",
+ "js/app.js": "e28907942472",
+ "js/logic.js": "a7540876cce5",
+ "js/plan.js": "8121627d6f20",
  "js/store.js": "773dab97312d",
  "icons/icon-180.png": "f3079709e3d1",
  "icons/icon-192.png": "09d8049c173a",
  "icons/icon-512.png": "4416acd14aed",
  "icons/icon.svg": "9c7726a3099e",
+ "img/body/abs.webp": "2970c88ca1e4",
+ "img/body/back.webp": "fa370a53179c",
+ "img/body/base.webp": "6f074312fc15",
+ "img/body/biceps.webp": "b58499b3f0d3",
+ "img/body/calves.webp": "eabb22124b43",
+ "img/body/chest.webp": "5ded5e86648e",
+ "img/body/forearms.webp": "0db4d833e046",
+ "img/body/quads.webp": "94505826e820",
+ "img/body/shoulders.webp": "096e4f8eb1d5",
  "img/exercises/bench-press-end.webp": "87a1735da429",
  "img/exercises/bench-press-start.webp": "a7af589143a4",
  "img/exercises/cable-crossover-end.webp": "0cf0e150263a",
@@ -110,8 +119,8 @@ const hex = async buf => [...new Uint8Array(await crypto.subtle.digest('SHA-256'
  * Скачивает файл в память. Отпечаток в адресе не даёт получить старую копию с промежуточного сервера.
  * Содержимое сверяется: пока сайт обновляется, GitHub может ответить «всё хорошо» и отдать пустой или старый файл.
  */
-async function grab(cache, f, tag) {
-  for (let left = 3; ; left--) {
+async function grab(cache, f, tag, tries = 3) {
+  for (let left = tries; ; left--) {
     try {
       const r = await fetch(full(f) + '?' + tag, { cache: 'no-store', signal: AbortSignal.timeout?.(20000) });
       if (!r.ok) throw new Error(f + ' ' + r.status);
@@ -125,10 +134,12 @@ async function grab(cache, f, tag) {
 }
 
 // Ставится только само приложение, это секунды. Картинки докачиваются потом, см. fill.
+// Если связь оборвалась, следующая попытка берёт то, что уже скачано: отпечаток версии в имени памяти тот же.
 self.addEventListener('install', e => {
   e.waitUntil((async () => {
     const cache = await caches.open(APP);
-    await Promise.all(Object.keys(FILES).filter(f => !isPic(f)).map(f => grab(cache, f, APP)));
+    const have = new Set((await cache.keys()).map(q => q.url));
+    await Promise.all(Object.keys(FILES).filter(f => !isPic(f) && !have.has(full(f))).map(f => grab(cache, f, APP, 6)));
     await self.skipWaiting();
   })());
 });

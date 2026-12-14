@@ -1,6 +1,6 @@
-// Экраны: главный, упражнение, итог и шторки. Данные и правила лежат в plan.js и logic.js.
+// Экраны: главный, упражнение, итог, прокачка и шторки. Данные и правила лежат в plan.js и logic.js.
 import { DAYS, DAY_IDS, EX, FIND, GROUPS, TYPES, counted } from './plan.js';
-import { TICK, first, grown, key, mondayOf, options, planType, shift, sid, status, step, suggest, summary, today, weekType, weekday, workout } from './logic.js';
+import { TICK, first, gain, game, grown, key, mondayOf, options, planType, shift, sid, stars, status, step, suggest, summary, today, weekType, weekday, workout } from './logic.js';
 import { copyFile, data, loadCopy, save } from './store.js';
 
 const $ = s => document.querySelector(s);
@@ -45,6 +45,7 @@ const ICON = {
   video: '<rect x="2.5" y="4" width="15" height="12" rx="3.5"/><path d="m8.7 7.7 3.8 2.3-3.8 2.3z"/>',
   later: '<path d="M10 3v10M5.500 9 10 13.500 14.500 9M4 17h12"/>',
   up: '<path d="M10 16V5M5.500 9.500 10 5l4.500 4.500"/>',
+  rank: '<path d="m4.500 9.500 5.500-5 5.500 5M4.500 15.500l5.500-5 5.500 5"/>',
   stop: '<path d="m4 10.500 4 4 8-9"/>',
   save: '<path d="M10 3v10M6 9.500l4 4 4-4M3.500 13v3.500h13V13"/>',
   load: '<path d="M10 13.500v-10M6 7l4-4 4 4M3.500 13v3.500h13V13"/>',
@@ -54,11 +55,15 @@ const icon = (n, size = 20) => `<svg width="${size}" height="${size}" viewBox="0
 
 const rgb = hex => [1, 3, 5].map(i => parseInt(hex.slice(i, i + 2), 16));
 const mix = (a, b, k) => `rgb(${rgb(a).map((v, i) => Math.round(v * (1 - k) + rgb(b)[i] * k)).join(' ')})`;
-/** Красит экран в цвет группы мышц. */
-function paint(group) {
-  const { color: c, ink } = GROUPS[group], bg = '#0b0b0e';
-  const vars = { '--c': c, '--c2': mix(c, bg, 0.16), '--c3': mix(c, bg, 0.6), '--dim': mix(c, bg, 0.78), '--soft': mix(c, '#ffffff', 0.42), '--ink': ink };
-  for (const [k, v] of Object.entries(vars)) document.documentElement.style.setProperty(k, v);
+/** Переменные цвета для стилей: сам цвет, его тёмные и светлый оттенки. */
+function shades({ color: c, ink }) {
+  const bg = '#0b0b0e';
+  return { '--c': c, '--c2': mix(c, bg, 0.16), '--c3': mix(c, bg, 0.6), '--dim': mix(c, bg, 0.78), '--soft': mix(c, '#ffffff', 0.42), '--ink': ink };
+}
+const css = look => Object.entries(shades(look)).map(([k, v]) => `${k}:${v}`).join(';');
+/** Красит весь экран, обычно в цвет группы мышц. */
+function paint(look) {
+  for (const [k, v] of Object.entries(shades(look))) document.documentElement.style.setProperty(k, v);
 }
 
 let toastTimer;
@@ -85,7 +90,7 @@ function show(view, change = {}, how = 'push') {
   const state = { view, week: change.week ?? ui.week, day: change.day ?? ui.day, slot: change.slot ?? ui.slot };
   const draw = () => {
     Object.assign(ui, { view, pick: false }, change);
-    ({ home, ex, fin })[view]();
+    ({ home, ex, fin, me, lifted })[view]();
     if (how !== 'keep') scrollTo(0, 0);
   };
   if (how === 'push') history.pushState(state, '');
@@ -219,8 +224,8 @@ function when(list) {
 
 function home() {
   const { week, day } = ui, list = items(), type = planType(week, day), hero = DAYS[day].hero[type];
-  const t = now(), any = first(data);
-  paint(EX[hero].group);
+  const t = now(), any = first(data), play = game(data, t), done = play.quests.filter(q => q.done).length;
+  paint(GROUPS[EX[hero].group]);
   // полная точка: сделана, пустая: начата или пропущена
   const mark = d => {
     const s = status(data, week, d);
@@ -243,6 +248,7 @@ function home() {
       <div class="tabs" role="group" aria-label="Тренировка">${DAY_IDS.map(d => `<button data-day="${d}" aria-pressed="${d === day}" aria-label="${DAYS[d].name}: ${lower(DAYS[d].title)}">${DAYS[d].tab}${mark(d)}</button>`).join('')}</div>
       <button class="round" data-do="menu" aria-label="Записи и копия">${icon('more')}</button>
     </div>
+    <button class="rank" data-do="me" aria-label="Прокачка: уровень ${play.total}, заданий выполнено ${done} из 3">${icon('rank')}<b>${play.total}</b><span>${play.quests.map(q => `<i${q.done ? ' class="on"' : ''}></i>`).join('')}</span></button>
     <div class="hero"><img src="${img(hero)}" alt=""></div>
     <div class="head">
       <p class="when">${when(list)}</p>
@@ -298,7 +304,7 @@ function ex() {
   x = item();
   hint = suggest(data, ui.week, ui.day, x);
   const e = EX[x.id], list = items(), body = e.kind === 'body';
-  paint(e.group);
+  paint(GROUPS[e.group]);
   app.innerHTML = `<div class="ex">
     <div class="glow"></div>
     <header><button class="round" data-do="back" aria-label="К списку">${icon('back')}</button>
@@ -408,20 +414,100 @@ function buttons() {
 
 function fin() {
   const { week, day } = ui, s = summary(data, week, day), type = planType(week, day), hero = DAYS[day].hero[type];
-  paint(EX[hero].group);
+  paint(GROUPS[EX[hero].group]);
   const nb = t => t.replace(/ /g, '\u00a0');
-  const facts = [`${s.sets} ${plural(s.sets, 'подход', 'подхода', 'подходов')}`, s.kg && (s.kg >= 1000 ? `${kg((s.kg / 1000).toFixed(1).replace('.0', ''))} т` : `${big(s.kg)} кг`), s.minutes && `${s.minutes} мин`].filter(Boolean).map(nb).join(', ');
+  const facts = [sets(s.sets), s.kg && (s.kg >= 1000 ? `${kg((s.kg / 1000).toFixed(1).replace('.0', ''))} т` : `${big(s.kg)} кг`), s.minutes && `${s.minutes} мин`].filter(Boolean).map(nb).join(', ');
   // на виду самый большой рекорд, остальные отмечены в списке
   const best = s.rows.filter(r => r.record).sort((a, b) => b.record.gain - a.record.gain)[0], rest = s.rows.filter(r => r !== best);
+  const won = gain(data, week, day), top = won.muscles.filter(m => m.level > m.was)[0];
   const thumb = id => `<span class="thumb" style="background:${GROUPS[EX[id].group].color}"><img src="${img(id)}" alt=""></span>`;
   app.innerHTML = `<div class="home fin"><div class="glow"></div>
     <div class="hero"><img src="${img(hero)}" alt=""></div>
     <div class="head"><h1>Готово,<br>отдыхай</h1>
       <p class="sub">${DAYS[day].title.replace(' и ', ' и\u00a0')}: ${facts}${s.more ? `<br>На ${nb(big(s.more))}\u00a0кг больше, чем в прошлый раз` : ''}</p></div>
+    ${top ? `<button class="lvl" data-do="me" style="${css(GROUPS[top.group])}"><span class="n">${top.level}</span><span><small>Новый уровень</small><b>${GROUPS[top.group].name}</b><small>До ${top.level + 1}-го ещё ${sets(top.left)}</small></span></button>` : ''}
+    ${won.quests.length ? `<button class="lvl green" data-do="me"><span class="n">${icon('stop', 30)}</span><span><small>${won.all ? 'Все задания недели выполнены' : won.quests.length > 1 ? 'Задания недели выполнены' : 'Задание недели выполнено'}</small><b>${won.quests.map((q, i) => (i ? lower : String)(task(q).title.replace(/(\d) /, '$1\u00a0'))).join(', ')}</b></span></button>` : ''}
+    ${won.thing ? `<button class="lvl grey" data-do="lifted"><span class="n">${tons(won.kg)[0]}</span><span><small>Поднято за всё время, ${tons(won.kg)[1]}</small><b>Больше, чем весит ${won.thing.name}</b></span></button>` : ''}
+    <section class="mus">${won.muscles.filter(m => m !== top).map(m => muscle(m, `+${sets(m.add)}`)).join('')}</section>
     ${best ? `<section class="best"><h2>Новый рекорд</h2><div class="item">${thumb(best.id)}<span><b>${name(best.id)}</b>${best.next ? `<small>В следующий раз ${kg(best.next)}\u00a0кг</small>` : ''}</span><span class="w">${said(best.id, [best.record.set])}${EX[best.id].kind === 'body' ? ` ${times(best.record.set[1])}` : ''}</span></div></section>` : ''}
     ${rest.length ? `<section class="list"><h2><span>Сделано</span>${rest.some(r => r.next) ? '<span>В следующий раз</span>' : ''}</h2>${rest.map(r => `<div class="item">${thumb(r.id)}<span><b>${name(r.id)}</b><small>${said(r.id, r.sets)}${r.record ? '<em>рекорд</em>' : ''}</small></span><span class="w">${r.next ? `${icon('up', 17)}${kg(r.next)} кг` : ''}</span></div>`).join('')}</section>` : ''}
   </div>
   <div class="foot"><button class="go" data-do="back">На главный</button></div>`;
+}
+
+// --- прокачка ---
+
+const sets = n => `${n} ${plural(n, 'подход', 'подхода', 'подходов')}`;
+/** Поднятое: число и слово к нему. До тонны в килограммах, до десяти тонн с десятыми. */
+function tons(v) {
+  if (v < 1000) return [big(v), 'кг'];
+  const t = Math.floor(v / 100) / 10, n = t < 10 ? t : Math.floor(t);
+  return [t < 10 ? kg(n) : big(n), Number.isInteger(n) ? plural(n, 'тонна', 'тонны', 'тонн') : 'тонны'];
+}
+const heavy = t => `${t < 1000 ? kg(t) : big(t)}\u00a0т`;
+/** Строка мышцы: название, уровень и полоска до следующего. Белый кусок полоски: прибавка за тренировку. */
+function muscle(m, text = '') {
+  const c = GROUPS[m.group].color, pc = v => `${Math.round(v * 1000) / 10}%`, from = m.before ?? m.part;
+  return `<div class="m" style="--g:${c};--d:${mix(c, '#1a1a1f', 0.76)}"><b>${GROUPS[m.group].name}${text && `<small>${text}</small>`}${m.level > m.was ? '<em>новый уровень</em>' : ''}</b><span>${m.level}</span><i style="--p:${pc(from)}">${m.part > from ? `<u style="left:${pc(from)};width:${pc(m.part - from)}"></u>` : ''}</i></div>`;
+}
+
+/** Задание недели словами: название, как его выполнить и цвет полоски. */
+function task(q) {
+  const { of } = q, color = '#f5f5f7';
+  if (q.kind === 'days') return { title: 'Три тренировки', how: 'В любые дни недели', color };
+  if (q.kind === 'muscle') {
+    const part = q.group === 'back' ? 'спину' : lower(GROUPS[q.group].name);
+    const where = q.more.day === 'extra' ? 'в лёгком дне' : `${ON[q.more.day]}, если есть время`;
+    return { title: `${sets(of)} на ${part}`, how: `${q.must} есть в плане, ещё ${q.more.sets} ${where}`, color: GROUPS[q.group].color };
+  }
+  return {
+    up: { title: `${of} ${plural(of, 'прибавка', 'прибавки', 'прибавок')} веса`, how: 'Сделай в упражнении все повторы', color },
+    records: { title: `${of} ${plural(of, 'рекорд', 'рекорда', 'рекордов')}`, how: 'Подход лучше всех прежних', color },
+    spare: { title: `${of} ${plural(of, 'упражнение', 'упражнения', 'упражнений')} «если есть время»`, how: 'Последние в списке тренировки', color },
+  }[q.kind];
+}
+const tasks = (list, total) => `<section class="mus tasks"><h2><span>Задания недели</span><span>${list.filter(q => q.done).length} из ${list.length}</span></h2>${list.map(q => {
+  const { title, how, color } = task(q);
+  return `<div class="m${q.done ? ' ok' : ''}" style="--g:${color};--d:${mix(color, '#1a1a1f', 0.8)}"><b>${title}</b><span>${q.done ? icon('stop', 18) : `${q.n} из ${q.of}`}</span><small>${how}</small><i style="--p:${Math.round(q.n / q.of * 100)}%"></i></div>`;
+}).join('')}${total ? `<p>Всего выполнено: ${total}</p>` : ''}</section>`;
+
+// какие мышцы видно на фигуре спереди, остальные есть только в списке
+const FRONT = ['back', 'chest', 'shoulders', 'biceps', 'forearms', 'abs', 'quads', 'calves'];
+const GREY = { color: '#5d5d6c', ink: '#fff' };
+function me() {
+  const g = game(data, now());
+  paint(GREY);
+  // мышца разгорается постепенно и горит в полную силу с 11-го уровня
+  const glow = ({ level, part }) => (level ? Math.min(1, 0.3 + 0.07 * (level - 1 + part)) : 0).toFixed(2);
+  const run = g.weeks || g.best;
+  app.innerHTML = `<div class="home me"><div class="glow"></div>
+    <div class="body"><img src="img/body/base.webp" alt="">${FRONT.map(f => `<img src="img/body/${f}.webp" alt="" style="opacity:${glow(g.muscles.find(m => m.group === f))}">`).join('')}</div>
+    <header><button class="round" data-do="back" aria-label="Назад">${icon('back')}</button><h1>Прокачка</h1></header>
+    <div class="top"><p><b>${g.total}</b>общий уровень</p>${run ? `<p><b>${run}</b>${plural(run, 'неделя', 'недели', 'недель')} подряд${g.weeks ? '' : ', рекорд'}</p>` : ''}</div>
+    ${tasks(g.quests, stars(data))}
+    ${goal(g)}
+    <section class="mus">${g.muscles.map(m => muscle(m)).join('')}</section>
+    <div class="note"><b>Как это считается</b>Один подход даёт мышце одно очко, вес не важен. Чем выше уровень, тем ярче она на фигуре. Неделя идёт в серию, если было хотя бы две тренировки. Новые задания приходят в понедельник.</div>
+  </div>`;
+}
+/** Карточка с поднятым и следующей целью. На экране «Поднято» это уже не кнопка. */
+function goal(g, flat = false) {
+  if (!g.next) return flat ? '' : `<button class="goal" data-do="lifted" style="${css(GROUPS.quads)};--p:100%"><small>Поднято ${tons(g.kg).join('\u00a0')}</small><span><b>Все цели позади</b></span><i></i></button>`;
+  const tag = flat ? 'div' : 'button', left = g.next.left, trip = g.next.trips;
+  const rest = left < 1000 ? `${big(Math.ceil(left))}\u00a0кг` : heavy(left < 1e4 ? Math.ceil(left / 100) / 10 : Math.ceil(left / 1000));
+  const pace = trip === 1 ? ', хватит одной тренировки' : trip && trip < 40 ? `, это примерно ${trip} ${plural(trip, 'тренировка', 'тренировки', 'тренировок')}` : '';
+  return `<${tag} class="goal"${flat ? '' : ' data-do="lifted"'} style="${css(GROUPS.quads)};--p:${Math.round(g.next.part * 100)}%"><small>${flat ? 'Следующая цель' : `Поднято ${tons(g.kg).join('\u00a0')}, дальше`}</small><span><b>${g.next.name[0].toUpperCase() + g.next.name.slice(1)}</b>${heavy(g.next.t)}</span><i></i>${flat ? `<small>Осталось ${rest}${pace}</small>` : ''}</${tag}>`;
+}
+function lifted() {
+  const g = game(data, now()), [n, word] = tons(g.kg), last = g.things[0];
+  paint(GROUPS.quads);
+  app.innerHTML = `<div class="home fin lifted"><div class="glow"></div>
+    <header><button class="round" data-do="back" aria-label="Назад">${icon('back')}</button><h1>Поднято</h1></header>
+    <div class="hero"><img src="${img('leg-press')}" alt=""></div>
+    <div class="head"><p class="ton"><b>${n}</b>${word}</p><p class="sub">${last ? `Это больше, чем весит ${last.name}` : 'Здесь складывается всё, что ты поднял'}</p></div>
+    ${goal(g, true)}
+    ${g.things.length ? `<section class="list">${g.things.map(t => `<div class="row"><b>${t.name[0].toUpperCase() + t.name.slice(1)}<small>${dm(t.day)}</small></b>${heavy(t.t)}</div>`).join('')}</section>` : ''}
+  </div>`;
 }
 
 // --- шторки ---
@@ -531,6 +617,8 @@ const DO = {
     swap();
   },
   back: () => history.back(),
+  me: () => show('me'),
+  lifted: () => show('lifted'),
   move() {
     const fig = $('.fig');
     if (still.matches) fig.classList.toggle('show');
@@ -677,5 +765,7 @@ goHome(today(data, now()));
 if ('serviceWorker' in navigator && (!local || param.has('sw'))) {
   const sw = navigator.serviceWorker, fill = () => sw.controller?.postMessage('fill');
   sw.addEventListener('controllerchange', fill);
-  sw.register('sw.js').then(fill).catch(() => {});
+  // связь могла оборваться на первом же запросе
+  const setup = left => sw.register('sw.js').then(fill).catch(() => left && setTimeout(setup, 5000, left - 1));
+  setup(5);
 }

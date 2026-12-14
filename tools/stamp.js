@@ -6,7 +6,7 @@ import { join } from 'node:path';
 
 process.chdir(join(import.meta.dirname, '..'));
 const dir = d => readdirSync(d).sort().map(f => `${d}/${f}`);
-const app = ['index.html', 'app.css', 'manifest.webmanifest', ...dir('js'), ...dir('icons')];
+const app = ['index.html', 'app.css', 'manifest.webmanifest', ...dir('js'), ...dir('icons'), ...dir('img/body')];
 const pics = dir('img/exercises');
 
 // переводы строк на Windows и на GitHub разные, на отпечаток это влиять не должно

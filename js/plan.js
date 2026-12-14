@@ -8,19 +8,19 @@ export const TYPES = {
   S: { name: 'силовая', full: 'Силовая неделя' },
 };
 
-// Цвет группы мышц. ink: цвет текста на этом фоне.
+// Название и цвет группы мышц. ink: цвет текста на этом фоне.
 export const GROUPS = {
-  chest: { color: '#ff4a3d', ink: '#fff' },
-  back: { color: '#2f86ff', ink: '#fff' },
-  shoulders: { color: '#a561ff', ink: '#fff' },
-  quads: { color: '#6668ff', ink: '#fff' },
-  glutes: { color: '#ee48be', ink: '#fff' },
-  biceps: { color: '#ffc01a', ink: '#17120a' },
-  triceps: { color: '#ff8626', ink: '#17120a' },
-  forearms: { color: '#ff6cac', ink: '#17120a' },
-  abs: { color: '#1fcde2', ink: '#06181b' },
-  hamstrings: { color: '#a0da2b', ink: '#121a05' },
-  calves: { color: '#25d798', ink: '#04190f' },
+  chest: { name: 'Грудь', color: '#ff4a3d', ink: '#fff' },
+  back: { name: 'Спина', color: '#2f86ff', ink: '#fff' },
+  shoulders: { name: 'Плечи', color: '#a561ff', ink: '#fff' },
+  quads: { name: 'Квадрицепс', color: '#6668ff', ink: '#fff' },
+  glutes: { name: 'Ягодицы', color: '#ee48be', ink: '#fff' },
+  biceps: { name: 'Бицепс', color: '#ffc01a', ink: '#17120a' },
+  triceps: { name: 'Трицепс', color: '#ff8626', ink: '#17120a' },
+  forearms: { name: 'Предплечья', color: '#ff6cac', ink: '#17120a' },
+  abs: { name: 'Пресс', color: '#1fcde2', ink: '#06181b' },
+  hamstrings: { name: 'Бицепс бедра', color: '#a0da2b', ink: '#121a05' },
+  calves: { name: 'Икры', color: '#25d798', ink: '#04190f' },
 };
 
 // kind: bar штанга или диски, db гантели (вес одной), machine тренажёр или блок, body свой вес.
@@ -108,6 +108,12 @@ export const DAYS = {
   },
 };
 export const DAY_IDS = ['mon', 'wed', 'fri', 'extra'];
+
+// С чем сравнить всё поднятое: тонны и что столько весит. Ракеты и самолёты со всем топливом и грузом.
+export const THINGS = [
+  [1.5, 'легковая машина'], [6, 'слон'], [18, 'полный автобус'], [40, 'гружёная фура'], [79, 'Боинг 737'], [150, 'синий кит'], [202, 'Царь-колокол'], [312, 'ракета «Союз»'],
+  [420, 'космическая станция МКС'], [575, 'Аэробус A380'], [810, 'самый большой БелАЗ'], [1420, 'ракета Falcon Heavy'], [2000, 'космический шаттл'], [2900, 'лунная ракета «Сатурн-5»'], [7300, 'Эйфелева башня'],
+];
 
 // Как искать видео, если короткое название из приложения для поиска не подходит.
 export const FIND = {

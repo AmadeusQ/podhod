@@ -1,8 +1,8 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { existsSync, readdirSync, readFileSync } from 'node:fs';
-import { DAYS, EX, GROUPS } from '../js/plan.js';
-import { clean, empty, merge, mondayOf, options, shift, sid, status, suggest, summary, today, tonnage, weekType, workout } from '../js/logic.js';
+import { DAYS, EX, GROUPS, THINGS } from '../js/plan.js';
+import { clean, empty, gain, game, levelOf, merge, mondayOf, need, options, shift, sid, stars, status, suggest, summary, today, tonnage, weekType, workout } from '../js/logic.js';
 
 const V = '2026-12-14', S = '2026-12-21', V2 = '2026-12-28';
 const at = s => new Date(`${s}T18:00`);
@@ -241,6 +241,114 @@ test('время тренировки: от первого подхода до �
   assert.equal(summary(d, V, 'mon').minutes, null);
 });
 
+test('уровни мышц: за подходы, а не за килограммы, и каждый следующий дороже', () => {
+  assert.deepEqual([1, 2, 3, 4, 5, 6, 10].map(need), [1, 2, 6, 14, 24, 38, 122]);
+  for (let l = 1; l < 40; l++) {
+    assert.equal(levelOf(need(l)), l);
+    assert.equal(levelOf(need(l) - 1), l - 1);
+  }
+  const light = log(empty(), V, 'mon', 0, '20x10 20x10 20x10'), heavy = log(empty(), V, 'mon', 0, '120x10 120x10 120x10');
+  const a = game(light, new Date(2026, 11, 14)), b = game(heavy, new Date(2026, 11, 14));
+  assert.equal(a.total, 2);
+  assert.deepEqual(a.muscles, b.muscles);
+  assert.deepEqual([a.muscles[0].group, a.muscles[0].level, a.muscles[0].left], ['chest', 2, 3]);
+  assert.equal(a.muscles.length, Object.keys(GROUPS).length);
+});
+
+test('прокачка за тренировку: прибавка, новый уровень и перевешенный предмет', () => {
+  const d = full(empty(), V, 'mon'), g = gain(d, V, 'mon'), chest = g.muscles.find(m => m.group === 'chest');
+  assert.deepEqual([chest.add, chest.was, chest.level, chest.before], [10, 0, 3, 0]);
+  full(d, V, 'wed');
+  assert.deepEqual(gain(d, V, 'mon'), g); // следующая тренировка итог прошлой не меняет
+  assert.equal(gain(d, V, 'fri').muscles.length, 0);
+  const all = game(d, new Date(2026, 11, 16));
+  assert.equal(Math.round(all.kg), Math.round(gain(d, V, 'wed').kg));
+  for (const m of gain(d, V, 'wed').muscles) assert.equal(all.muscles.find(x => x.group === m.group).level, m.level);
+});
+
+test('поднятое сравнивается с вещами по порядку, цель всегда впереди', () => {
+  THINGS.forEach(([t], i) => assert.ok(!i || t > THINGS[i - 1][0]));
+  assert.equal(game(empty(), new Date(2026, 11, 14)).next.name, THINGS[0][1]);
+  const d = log(empty(), V, 'mon', 0, '100x10 100x10'); // 2 т
+  const g = game(d, new Date(2026, 11, 14));
+  assert.deepEqual(g.things, [{ t: 1.5, name: THINGS[0][1], day: V }]);
+  assert.equal(g.next.left, 4000);
+  assert.equal(g.next.trips, 2);
+  assert.equal(gain(d, V, 'mon').thing.t, 1.5);
+  assert.ok(Math.abs(g.next.part - 0.5 / 4.5) < 1e-9);
+  const huge = log(empty(), V, 'mon', 0, Array(12).fill('900x900').join(' '));
+  assert.equal(game(huge, new Date(2026, 11, 14)).next, null);
+});
+
+test('недели подряд: две тренировки из трёх, текущая неделя серию не рвёт, пропуск недели рвёт', () => {
+  const d = empty(), on = (week, ...days) => days.forEach(x => full(d, week, x)), at = (k, n = 0) => new Date(`${shift(k, n)}T12:00`);
+  const w = i => shift(V, i * 7), count = t => { const { weeks, best } = game(d, t); return [weeks, best]; };
+  on(w(0), 'mon', 'wed', 'fri');
+  on(w(1), 'mon', 'fri');
+  assert.deepEqual(count(at(w(1), 5)), [2, 2]);
+  on(w(2), 'mon');
+  assert.deepEqual(count(at(w(2), 1)), [2, 2]);
+  assert.deepEqual(count(at(w(3), 0)), [0, 2]);
+  on(w(2), 'extra');
+  assert.deepEqual(count(at(w(3), 0)), [3, 3]);
+  log(d, w(3), 'mon', 0, '50x5');
+  log(d, w(3), 'wed', 0, '50x5');
+  assert.deepEqual(count(at(w(4), 0)), [0, 3]); // по одному упражнению за раз это ещё не тренировки
+});
+
+test('задания недели: всегда три, выполнимые по плану и одинаковые всю неделю', () => {
+  const d = empty();
+  const ask = (week, n = 0) => game(d, new Date(`${shift(week, n)}T12:00`)).quests;
+  const what = q => q.map(({ kind, group, of }) => [kind, group, of]);
+  const muscles = new Set();
+  for (let i = 0; i < 12; i++) {
+    const week = shift(V, i * 7), before = what(ask(week));
+    assert.equal(before.length, 3);
+    assert.ok(ask(week).every(q => !q.done && q.n === 0));
+    const m = ask(week)[1];
+    muscles.add(m.group);
+    // всё обязательное и всё по желанию: задание на мышцу обязано закрыться
+    for (const day of ['mon', 'wed', 'fri', 'extra']) {
+      for (const x of workout(d, week, day)) log(d, week, day, x.slot, Array(x.sets).fill(`${20 + i}x${x.hi}`).join(' '));
+      assert.deepEqual(what(ask(week, 6)), before);
+    }
+    assert.ok(ask(week, 6).every(q => q.done), JSON.stringify(ask(week, 6)));
+  }
+  assert.ok(muscles.size >= 3, [...muscles].join());
+  assert.equal(stars(d), 36);
+});
+
+test('задания недели: одних обязательных упражнений на мышцу мало, нужно ещё одно', () => {
+  const d = empty();
+  for (const day of ['mon', 'wed', 'fri']) full(d, V, day);
+  const [days, muscle] = game(d, at(V)).quests;
+  assert.ok(days.done);
+  assert.equal(muscle.n, muscle.must);
+  assert.ok(!muscle.done && muscle.of > muscle.must);
+  const row = DAYS[muscle.more.day][muscle.more.day === 'extra' ? 'X' : 'V'].findIndex(r => EX[r.id].group === muscle.group);
+  assert.ok(row >= 0);
+});
+
+test('задание засчитывается той тренировке, которая его закрыла', () => {
+  const d = empty();
+  for (const day of ['mon', 'wed', 'fri']) full(d, V, day);
+  const kinds = day => gain(d, V, day).quests.map(q => q.kind);
+  assert.deepEqual(kinds('wed').includes('days'), false);
+  assert.ok(kinds('fri').includes('days'));
+  assert.equal(gain(d, V, 'fri').all, false);
+});
+
+test('прибавки и рекорды в заданиях считаются так же, как в итоге тренировки', () => {
+  const d = empty();
+  for (const [week, w] of [[V, 40], [S, 45], [V2, 42.5], ['2027-01-04', 47.5]]) for (const day of ['mon', 'wed', 'fri']) for (const x of workout(d, week, day)) if (!x.extra) log(d, week, day, x.slot, Array(x.sets).fill(`${w}x${x.slot % 2 ? x.hi : x.lo}`).join(' '));
+  const week = '2027-01-04', rows = ['mon', 'wed', 'fri'].flatMap(day => summary(d, week, day).rows);
+  const q = game(d, at(week)).quests[2];
+  assert.equal(weekType(week), 'S');
+  const want = { up: rows.filter(r => r.next !== null).length, records: rows.filter(r => r.record).length }[q.kind];
+  assert.equal(q.n, Math.min(q.of, want), q.kind);
+  assert.ok(want > 0);
+});
+
 test('копия: мусор отбрасывается, чужой файл не принимается, слияние ничего не теряет', () => {
   assert.throws(() => clean({ hello: 1 }));
   assert.throws(() => clean(null));
@@ -265,5 +373,5 @@ test('список файлов для работы без интернета с
     assert.ok(f === './' || existsSync(f), f);
     assert.match(files[f], /^[0-9a-f]{12}$/, f);
   }
-  for (const f of [...readdirSync('img/exercises').map(x => `img/exercises/${x}`), ...readdirSync('js').map(x => `js/${x}`)]) assert.ok(listed.includes(f), f);
+  for (const f of [...readdirSync('img/exercises').map(x => `img/exercises/${x}`), ...readdirSync('img/body').map(x => `img/body/${x}`), ...readdirSync('js').map(x => `js/${x}`)]) assert.ok(listed.includes(f), f);
 });
