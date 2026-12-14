@@ -153,9 +153,12 @@ svg { display: block; fill: none; stroke: currentColor; stroke-width: 2.2; strok
 .fin .head { margin-top: -96px; }
 /* фигура крупнее места под неё: низ уходит в темноту под заголовком */
 .fin .lit { height: var(--h); margin: -4px -12px 0; overflow: hidden; }
-.fin .lit img { top: 0; bottom: auto; height: calc(var(--h) * 1.42); max-width: none; }
+.fin .lit .man { position: absolute; top: 0; left: 0; right: 0; height: calc(var(--h) * 1.42); }
+.man img { position: absolute; left: 50%; right: auto; bottom: 0; height: 100%; max-width: none; margin: 0; transform: translateX(-50%); }
 .fin .lit.legs { height: calc(var(--h) * 1.08); }
-.fin .lit.legs img { height: calc(var(--h) * 1.1); }
+/* спереди и сзади рядом */
+.fin .lit.legs .man { height: calc(var(--h) * 1.1); right: 45%; }
+.fin .lit.legs .man + .man { left: 54%; right: 0; }
 .fin .lit::after { left: 0; right: 0; bottom: 0; height: 52%; background: linear-gradient(rgba(11, 11, 14, 0), var(--bg) 82%); }
 .fin .lit .on { animation: lit .6s calc(.25s + var(--i) * .18s) ease-out backwards; }
 @keyframes lit { from { opacity: 0; } }
@@ -181,7 +184,12 @@ svg { display: block; fill: none; stroke: currentColor; stroke-width: 2.2; strok
 .me, .lifted { padding-bottom: calc(var(--bot) + 14px); }
 .me .glow { width: 540px; height: min(640px, 72dvh); }
 .me .body { position: absolute; z-index: 1; left: 0; right: 0; top: calc(var(--top) + 60px); height: 71dvh; }
-.me .body img { position: absolute; left: 50%; height: 100%; transform: translateX(-50%); }
+.me .man { position: absolute; inset: 0; transition: opacity .3s, transform .3s; }
+/* фигура поворачивается: одна сторона сжимается и гаснет, другая раскрывается */
+.body:not(.rear) .man + .man, .body.rear .man:first-child { opacity: 0; transform: scaleX(.6); }
+.me header { grid-template-columns: 1fr auto 1fr; }
+.turn { justify-self: end; display: flex; align-items: center; gap: 7px; height: 46px; padding: 0 16px 0 13px; border-radius: 23px; background: rgba(255, 255, 255, .14); font-size: 16px; }
+.turn:active { opacity: .72; }
 .me .body::after { content: ''; position: absolute; left: 0; right: 0; bottom: 0; height: 66%; background: linear-gradient(rgba(11, 11, 14, 0), var(--bg) 70%); }
 .me .top { position: relative; z-index: 2; display: flex; justify-content: space-between; align-items: flex-end; margin: calc(42dvh - 40px) 12px 0; color: #cfcfd6; font-size: 16px; }
 .me .top b { display: block; color: var(--text); font-weight: 600; font-size: 44px; letter-spacing: -.045em; line-height: 1.08; }
@@ -320,6 +328,8 @@ dialog[open] { animation: up .26s cubic-bezier(.2, .8, .2, 1); }
   .rows button { min-height: 44px; }
 }
 @media (max-width: 385px) {
+  .turn { padding: 0 14px; }
+  .turn svg { display: none; }
   .hint { font-size: 15px; letter-spacing: -.01em; }
   .now h2 { font-size: 25px; }
   .chips button { width: 39px; }
@@ -330,6 +340,7 @@ dialog[open] { animation: up .26s cubic-bezier(.2, .8, .2, 1); }
   .tools { gap: 6px; }
   .tools button { font-size: 15px; gap: 5px; padding: 0 3px; }
   .why { font-size: 13px; letter-spacing: -.015em; }
+  .turn { padding: 0 11px; font-size: 15px; }
   .rank span { font-size: 15px; }
   .now h2 { font-size: 21.5px; }
   .chips button { width: 34px; }
@@ -348,6 +359,7 @@ dialog[open] { animation: up .26s cubic-bezier(.2, .8, .2, 1); }
   dialog[open] { animation: none; }
   #toast { transition: none; }
   .m u, .fin .lit .on, .ex .glow.flash::after { animation: none; }
+  .me .man { transition: none; }
   .rec { animation: stay 3.6s; }
   ::view-transition-group(*), ::view-transition-old(*), ::view-transition-new(*) { animation: none !important; }
 }

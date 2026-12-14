@@ -165,7 +165,8 @@ const best = (id, sets) => {
 };
 /** Новый рекорд: лучший подход этой тренировки, если он лучше всех прежних, и во сколько раз (gain). Первый раз рекордом не считается. */
 function record(data, k, { id, list }) {
-  const old = Object.entries(data.sessions).filter(([key]) => at(key) < at(k)).flatMap(([, s]) => Object.values(s.slots)).filter(x => x.id === id).flatMap(filled);
+  const { t } = dated(k, data.sessions[k]); // раньше по времени, а не по плану: лёгкий день бывает и до пятницы
+  const old = Object.entries(data.sessions).filter(([key, s]) => key !== k && dated(key, s).t < t).flatMap(([, s]) => Object.values(s.slots)).filter(x => x.id === id).flatMap(filled);
   const now = best(id, list.filter(Boolean)), gain = old.length ? now.score / Math.max(best(id, old).score, 1) : 0;
   return gain > 1 + 1e-6 ? { set: now.s, gain } : null;
 }
@@ -177,7 +178,7 @@ export function beats(data, week, day, x, i) {
 }
 
 /** Когда была тренировка: t для порядка и day для показа. Если время не записано, берётся день по плану. */
-function dated(k, s) {
+function dated(k, s = {}) {
   const plan = shift(k.slice(0, 10), DAYS[k.slice(11)].at ?? 6);
   return { t: s.from ?? utc(plan), day: s.from ? key(new Date(s.from)) : plan };
 }
@@ -187,13 +188,15 @@ function dated(k, s) {
  * record: подход лучше всех прежних, по тому же правилу, что и в итоге.
  */
 export function history(data, id) {
-  let high = 0;
-  return Object.entries(data.sessions).sort(([a], [b]) => at(a) - at(b)).flatMap(([k, s]) => Object.entries(s.slots).filter(([, x]) => x.id === id && filled(x).length).map(([slot, x]) => {
-    const sets = filled(x), { score } = best(id, sets), { lo, hi } = DAYS[k.slice(11)][planType(k.slice(0, 10), k.slice(11))][slot];
-    const record = high > 0 && score / Math.max(high, 1) > 1 + 1e-6;
-    high = Math.max(high, score);
-    return { k, ...dated(k, s), sets, lo, hi, v: EX[id].kind === 'body' ? Math.max(...sets.map(([, r]) => r)) : top(sets), record };
-  })).sort((a, b) => a.t - b.t);
+  let high = null;
+  return Object.entries(data.sessions).map(([k, s]) => ({ k, s, ...dated(k, s) })).sort((a, b) => a.t - b.t).flatMap(({ k, s, t, day }) => Object.entries(s.slots).filter(([, x]) => x.id === id && filled(x).length).map(([slot, x]) => {
+    const sets = filled(x), { score } = best(id, sets), reps = sets.map(([, r]) => r);
+    // строку могли убрать из плана, тогда вместо неё то, что было сделано
+    const { lo, hi } = DAYS[k.slice(11)][planType(k.slice(0, 10), k.slice(11))][slot] || { lo: Math.min(...reps), hi: Math.max(...reps) };
+    const record = high !== null && score / Math.max(high, 1) > 1 + 1e-6;
+    high = Math.max(high ?? 0, score);
+    return { k, t, day, sets, lo, hi, v: EX[id].kind === 'body' ? Math.max(...reps) : top(sets), record };
+  }));
 }
 
 /**
@@ -257,12 +260,12 @@ function muscle(group, sets) {
  */
 function diary(data) {
   const top = {}; // лучший подход каждого упражнения до этой тренировки, в том же порядке, что и в record
-  return Object.entries(data.sessions).filter(([, s]) => begun(s)).sort(([a], [b]) => at(a) - at(b)).map(([k, s]) => {
+  return Object.entries(data.sessions).filter(([, s]) => begun(s)).sort(([a, s], [b, z]) => dated(a, s).t - dated(b, z).t).map(([k, s]) => {
     const rows = workout(data, k.slice(0, 10), k.slice(11)).filter(x => x.done);
     let records = 0;
     for (const x of rows) {
       const { score } = best(x.id, x.list.filter(Boolean));
-      if (top[x.id] && score / Math.max(top[x.id], 1) > 1 + 1e-6) records++;
+      if (x.id in top && score / Math.max(top[x.id], 1) > 1 + 1e-6) records++;
       top[x.id] = Math.max(top[x.id] || 0, score);
     }
     const sets = {}, slots = Object.values(s.slots).filter(x => EX[x.id] && filled(x).length);

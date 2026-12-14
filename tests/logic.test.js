@@ -435,3 +435,30 @@ test('рекорд сразу: только подход лучше всех п�
   log(data, V2, 'mon', 5, '0x11', 'hanging-leg-raise');
   assert.equal(beats(data, V2, 'mon', item(data, V2, 'mon', 5), 0), true);
 });
+
+test('каждую мышцу видно на фигуре хотя бы с одной стороны', () => {
+  for (const g of Object.keys(GROUPS)) assert.ok(existsSync(`img/body/${g}.webp`) || existsSync(`img/body/rear-${g}.webp`), g);
+  const code = readFileSync('js/app.js', 'utf8'), list = n => code.match(new RegExp(`const ${n} = \\[(.+)\\];`))[1].match(/\w+/g);
+  const files = readdirSync('img/body').filter(f => !f.includes('base')).map(f => f.replace('.webp', ''));
+  assert.deepEqual([...list('FRONT'), ...list('REAR').map(g => `rear-${g}`)].sort(), files.sort());
+});
+
+test('рекорд сравнивается с тем, что было раньше по времени, а не по плану', () => {
+  const data = empty(), was = (day, h) => +new Date(`${day}T${h}:00`), put = (k, from, slot, id, sets) => (data.sessions[k] = { from, to: from + 36e5, slots: { [slot]: { id, sets } } });
+  put('2026-12-21/mon', was('2026-12-21', '19:00'), 4, 'lateral-raises', [[8, 12]]);
+  put('2026-12-21/extra', was('2026-12-23', '19:00'), 0, 'lateral-raises', [[12, 12]]);
+  put('2026-12-21/fri', was('2026-12-25', '19:00'), 6, 'lateral-raises', [[10, 12]]);
+  const row = workout(data, '2026-12-21', 'fri').find(x => x.slot === 6);
+  assert.equal(beats(data, '2026-12-21', 'fri', row, 0), false);
+  assert.equal(summary(data, '2026-12-21', 'fri').rows[0].record, null);
+  assert.deepEqual(history(data, 'lateral-raises').map(p => p.record), [false, true, false]);
+});
+
+test('история: нулевой вес и строка, которой больше нет в плане', () => {
+  const data = empty();
+  data.sessions['2026-12-14/mon'] = { slots: { 0: { id: 'bench-press', sets: [[0, 10]] }, 9: { id: 'pec-deck', sets: [[20, 12], [20, 9]] } } };
+  data.sessions['2026-12-28/mon'] = { slots: { 0: { id: 'bench-press', sets: [[40, 10]] } } };
+  assert.ok(summary(data, '2026-12-28', 'mon').rows[0].record);
+  assert.equal(history(data, 'bench-press').at(-1).record, true);
+  assert.deepEqual(history(data, 'pec-deck').map(p => [p.lo, p.hi]), [[9, 12]]);
+});

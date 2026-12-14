@@ -1,13 +1,13 @@
 // Работа без интернета: приложение и картинки лежат в телефоне.
 // APP, PICS и FILES (файл и отпечаток его содержимого) заполняет tools/stamp.js, руками не править.
-const APP = 'podhod-app-9fae370eaf';
-const PICS = 'podhod-pics-279919e21b';
+const APP = 'podhod-app-cc47cd3b03';
+const PICS = 'podhod-pics-f79db6aae9';
 const FILES = {
  "./": "f8b6359f9006",
- "app.css": "6fab1a191aa8",
+ "app.css": "930704909872",
  "manifest.webmanifest": "8b68a6aae3f4",
- "js/app.js": "483d71a086ea",
- "js/logic.js": "69dea5f814af",
+ "js/app.js": "5597d384b1be",
+ "js/logic.js": "b02f2db480ae",
  "js/plan.js": "aabf6199ca4b",
  "js/store.js": "773dab97312d",
  "icons/icon-180.png": "f3079709e3d1",
@@ -22,6 +22,14 @@ const FILES = {
  "img/body/chest.webp": "5ded5e86648e",
  "img/body/forearms.webp": "0db4d833e046",
  "img/body/quads.webp": "94505826e820",
+ "img/body/rear-back.webp": "02f9bb46d483",
+ "img/body/rear-base.webp": "836784a85f86",
+ "img/body/rear-calves.webp": "9525ca68554c",
+ "img/body/rear-forearms.webp": "68434a9ce3bd",
+ "img/body/rear-glutes.webp": "cf0192ef770b",
+ "img/body/rear-hamstrings.webp": "c6616f76e43b",
+ "img/body/rear-shoulders.webp": "ce5906ee2fb4",
+ "img/body/rear-triceps.webp": "7230f3a04aab",
  "img/body/shoulders.webp": "096e4f8eb1d5",
  "img/exercises/bench-press-end.webp": "87a1735da429",
  "img/exercises/bench-press-start.webp": "a7af589143a4",
@@ -79,8 +87,8 @@ const FILES = {
  "img/exercises/machine-lateral-raise-start.webp": "24c26837bdef",
  "img/exercises/machine-preacher-curl-end.webp": "85059bbf4879",
  "img/exercises/machine-preacher-curl-start.webp": "d655661203ab",
- "img/exercises/machine-row-end.webp": "76e1797f4b0f",
- "img/exercises/machine-row-start.webp": "47462f8b31d5",
+ "img/exercises/machine-row-end.webp": "7ddc8c294bd1",
+ "img/exercises/machine-row-start.webp": "66e144ca4a71",
  "img/exercises/machine-triceps-extension-end.webp": "f885f7d58eea",
  "img/exercises/machine-triceps-extension-start.webp": "2538404bfe70",
  "img/exercises/pec-deck-end.webp": "2e1f290b308d",
@@ -101,8 +109,8 @@ const FILES = {
  "img/exercises/seated-leg-press-start.webp": "09346d79f537",
  "img/exercises/shoulder-press-machine-end.webp": "7e04d98b3539",
  "img/exercises/shoulder-press-machine-start.webp": "a106fbb9f906",
- "img/exercises/straight-arm-pulldown-end.webp": "0850dea4afee",
- "img/exercises/straight-arm-pulldown-start.webp": "53fe654a903e",
+ "img/exercises/straight-arm-pulldown-end.webp": "a2167f22393f",
+ "img/exercises/straight-arm-pulldown-start.webp": "c78ccadb8298",
  "img/exercises/tricep-pushdowns-end.webp": "ebead6addb42",
  "img/exercises/tricep-pushdowns-start.webp": "bd0a26c158b1",
  "img/exercises/wrist-curl-end.webp": "2cf34c2b00f8",

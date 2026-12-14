@@ -54,6 +54,7 @@ const ICON = {
   load: '<path d="M10 13.500v-10M6 7l4-4 4 4M3.500 13v3.500h13V13"/>',
   chart: '<path d="M3 16.500h14M4 12l4-4 3 2.500 5.500-6M12.500 4.500h4v4"/>',
   home: '<path d="M3.500 9 10 3.500 16.500 9v7.500h-13z"/>',
+  turn: '<path d="M6.500 12C4.400 11.400 3 10.300 3 9c0-2.200 3.100-4 7-4s7 1.800 7 4-3.100 4-7 4H9.500M12 10.500 9.500 13l2.500 2.500"/>',
 };
 const icon = (n, size = 20) => `<svg width="${size}" height="${size}" viewBox="0 0 20 20" aria-hidden="true">${ICON[n]}</svg>`;
 
@@ -87,7 +88,7 @@ const hush = () => $('#toast').classList.remove('on', 'undo');
 // --- где мы. Под упражнением и итогом в истории всегда лежит главный, туда и ведёт «назад» ---
 
 // pick: открыт уже записанный подход, weeks: на главном видно листание недель
-const ui = { view: 'home', week: '', day: '', slot: 0, set: 0, id: '', pick: false, weeks: false, once: true, draft: {} };
+const ui = { view: 'home', week: '', day: '', slot: 0, set: 0, id: '', pick: false, rear: false, weeks: false, once: true, draft: {} };
 const items = () => workout(data, ui.week, ui.day);
 const item = () => items().find(x => x.slot === ui.slot);
 
@@ -397,7 +398,7 @@ function fin() {
   const { week, day } = ui, s = summary(data, week, day), type = planType(week, day), hero = DAYS[day].hero[type];
   paint(GROUPS[EX[hero].group]);
   const nb = t => t.replace(/ /g, '\u00a0');
-  const facts = [sets(s.sets), s.kg && (s.kg >= 1000 ? `${kg((s.kg / 1000).toFixed(1).replace('.0', ''))} т` : `${big(s.kg)} кг`), s.minutes && `${s.minutes} мин`].filter(Boolean).map(nb).join(', ');
+  const facts = [sets(s.sets), s.kg && (s.kg >= 1000 ? `${kg(Math.round(s.kg / 100) / 10)} т` : `${big(s.kg)} кг`), s.minutes && `${s.minutes} мин`].filter(Boolean).map(nb).join(', ');
   // на виду самый большой рекорд, остальные отмечены в списке
   const best = s.rows.filter(r => r.record).sort((a, b) => b.record.gain - a.record.gain)[0], rest = s.rows.filter(r => r !== best);
   const won = gain(data, week, day), top = won.muscles.filter(m => m.level > m.was)[0];
@@ -416,15 +417,22 @@ function fin() {
   <div class="foot"><button class="go" data-do="back">На главный</button></div>`;
 }
 
+// какие мышцы видно на фигуре спереди и сзади; широчайшую спереди видно только с краю
+const FRONT = ['back', 'chest', 'shoulders', 'biceps', 'forearms', 'abs', 'quads', 'calves'];
+const REAR = ['back', 'shoulders', 'triceps', 'forearms', 'glutes', 'hamstrings', 'calves'];
+/** Фигура: тело и слои мышц. style: вид слоя по группе и её номеру, null слой не нужен. */
+const man = (rear, style) => `<div class="man"><img src="img/body/${rear ? 'rear-' : ''}base.webp" alt="">${(rear ? REAR : FRONT).map((f, i) => [f, style(f, i)]).filter(([, s]) => s).map(([f, s]) => `<img class="on" src="img/body/${rear ? 'rear-' : ''}${f}.webp" alt="" style="${s}">`).join('')}</div>`;
+
 /**
- * Фигура, на которой горят мышцы этой тренировки. Если работали ноги, видна целиком, иначе крупно по пояс.
- * Спину, трицепс и заднюю часть ног спереди не видно: когда такой работы больше половины, фигура обманет, и её нет.
+ * Фигура, на которой горят мышцы этой тренировки. Если работали ноги, видна целиком с двух сторон,
+ * иначе крупно по пояс с той стороны, где видно больше сделанных подходов.
  */
 function trained(muscles) {
-  const lit = FRONT.filter(f => muscles.some(m => m.group === f)), legs = lit.some(f => LEGS.includes(f));
-  const count = list => list.reduce((n, m) => n + m.add, 0), seen = muscles.filter(m => lit.includes(m.group) && m.group !== 'back');
-  if (count(seen) * 2 < count(muscles)) return '';
-  return `<div class="hero lit${legs ? ' legs' : ''}"><img src="img/body/base.webp" alt="">${lit.map((f, i) => `<img class="on" src="img/body/${f}.webp" alt="" style="--i:${i}">`).join('')}</div>`;
+  if (!muscles.length) return '';
+  const side = rear => man(rear, (f, i) => muscles.some(m => m.group === f) && `--i:${i}`);
+  if (muscles.some(m => LEGS.includes(m.group))) return `<div class="hero lit legs">${side(false)}${side(true)}</div>`;
+  const seen = list => muscles.reduce((n, m) => n + (list.includes(m.group) ? m.add : 0), 0);
+  return `<div class="hero lit">${side(seen(REAR) > seen(FRONT.slice(1)))}</div>`;
 }
 
 // --- прокачка ---
@@ -463,8 +471,6 @@ const tasks = (list, total) => `<section class="mus tasks"><h2><span>Задан�
   return `<div class="m${q.done ? ' ok' : ''}" style="--g:${color};--d:${mix(color, '#1a1a1f', 0.8)}"><b>${title}</b><span>${q.done ? icon('stop', 18) : `${q.n} из ${q.of}`}</span><small>${how}</small><i style="--p:${Math.round(q.n / q.of * 100)}%"></i></div>`;
 }).join('')}${total ? `<p>Всего выполнено: ${total}</p>` : ''}</section>`;
 
-// какие мышцы видно на фигуре спереди, остальные есть только в списке
-const FRONT = ['back', 'chest', 'shoulders', 'biceps', 'forearms', 'abs', 'quads', 'calves'];
 const GREY = { color: '#5d5d6c', ink: '#fff' };
 function me() {
   const g = game(data, now());
@@ -473,8 +479,8 @@ function me() {
   const glow = ({ level, part }) => (level ? Math.min(1, 0.3 + 0.07 * (level - 1 + part)) : 0).toFixed(2);
   const run = g.weeks || g.best;
   app.innerHTML = `<div class="home me"><div class="glow"></div>
-    <div class="body"><img src="img/body/base.webp" alt="">${FRONT.map(f => `<img src="img/body/${f}.webp" alt="" style="opacity:${glow(g.muscles.find(m => m.group === f))}">`).join('')}</div>
-    <header><button class="round" data-do="back" aria-label="Назад">${icon('back')}</button><h1>Прокачка</h1></header>
+    <div class="body${ui.rear ? ' rear' : ''}" data-do="turn">${[false, true].map(rear => man(rear, f => `opacity:${glow(g.muscles.find(m => m.group === f))}`)).join('')}</div>
+    <header><button class="round" data-do="back" aria-label="Назад">${icon('back')}</button><h1>Прокачка</h1><button class="turn" data-do="turn">${icon('turn')}<span>${ui.rear ? 'Спереди' : 'Сзади'}</span></button></header>
     <div class="top"><p><b>${g.total}</b>общий уровень</p>${run ? `<p><b>${run}</b>${plural(run, 'неделя', 'недели', 'недель')} подряд${g.weeks ? '' : ', рекорд'}</p>` : ''}</div>
     ${tasks(g.quests, stars(data))}
     ${risen()}
@@ -511,16 +517,16 @@ const plus = v => `${v > 0 ? '+' : ''}${minus(v)}`;
 const unit = (id, v) => (EX[id].kind === 'body' ? times(v) : 'кг');
 /** Вес не изменился: сколько прибавилось повторов за тренировку. */
 const same = l => (l.reps ? `+${l.reps} ${plural(l.reps, 'повтор', 'повтора', 'повторов')}` : 'без изменений');
-/** В скольких упражнениях вес вырос и сколько из них уже можно сравнить. */
+/** В скольких упражнениях есть прибавка, в весе или в повторах с тем же весом, и сколько из них уже можно сравнить. */
 function score(list) {
   const pairs = list.filter(g => g.up !== null);
-  return { up: pairs.filter(g => g.up > 0).length, of: pairs.length };
+  return { up: pairs.filter(g => g.up > 0 || g.main.reps).length, of: pairs.length };
 }
 /** Карточка на экране «Прокачка», ведёт к списку упражнений. */
 function risen() {
   const list = grew(data), { up, of } = score(list);
   if (!list.length) return '';
-  return `<button class="rise" data-do="grows">${icon('chart', 24)}<span><b>Рост веса</b><small>${of ? `Вырос в ${up} из ${of} ${plural(of, 'упражнения', 'упражнений', 'упражнений')}` : 'По каждому упражнению'}</small></span>${icon('fwd', 18)}</button>`;
+  return `<button class="rise" data-do="grows">${icon('chart', 24)}<span><b>Рост веса</b><small>${of ? `Прибавка в ${up} из ${of} ${plural(of, 'упражнения', 'упражнений', 'упражнений')}` : 'По каждому упражнению'}</small></span>${icon('fwd', 18)}</button>`;
 }
 
 /** Точки линии на поле w × h: по ширине время, по высоте вес. */
@@ -544,7 +550,7 @@ function grows() {
   };
   app.innerHTML = `<div class="home grows"><div class="glow"></div>
     <header><button class="round" data-do="back" aria-label="Назад">${icon('back')}</button><h1>Рост веса</h1></header>
-    ${of ? `<p class="sum"><b>${up}</b>из ${of} ${plural(of, 'упражнения', 'упражнений', 'упражнений')} тяжелее, чем в начале</p>` : `<p class="sum text">${list.length ? 'Сравнение появится, когда упражнение повторится. Объёмные и силовые недели сравниваются отдельно' : 'Здесь появится каждое упражнение, которое ты запишешь'}</p>`}
+    ${of ? `<p class="sum"><b>${up}</b>из ${of} ${plural(of, 'упражнения', 'упражнений', 'упражнений')} с\u00a0прибавкой</p>` : `<p class="sum text">${list.length ? 'Сравнение появится, когда упражнение повторится. Объёмные и силовые недели сравниваются отдельно.' : 'Здесь появится каждое упражнение, которое ты запишешь'}</p>`}
     ${list.length ? `<section class="list">${list.map(row).join('')}</section>` : ''}
   </div>`;
 }
@@ -561,8 +567,9 @@ const tone = i => ['var(--c)', '#a3a3ad', '#f5f5f7'][i];
 let dots = []; // точки открытого графика: где стоят и какая это запись
 
 function chart(g) {
-  const W = Math.min(app.clientWidth, 480) - 24 - 32, H = 150, L = 36, R = 16 + 10 * Math.max(...g.lines.map(l => kg(l.list.at(-1).v).length)), T = 10, body = EX[g.id].kind === 'body';
-  const all = g.lines.flatMap(l => l.list), time = ends(all, p => p.t), marks = scale(all.map(p => p.v)), y = v => T + H - (v - marks[0]) / (marks.at(-1) - marks[0]) * H;
+  const all = g.lines.flatMap(l => l.list), time = ends(all, p => p.t), marks = scale(all.map(p => p.v)), body = EX[g.id].kind === 'body';
+  const W = Math.min(app.clientWidth, 480) - 24 - 32, H = 150, L = Math.max(...marks.map(v => kg(v).length)) > 4 ? 48 : 36, R = 16 + 10 * Math.max(...g.lines.map(l => kg(l.list.at(-1).v).length)), T = 10;
+  const y = v => T + H - (v - marks[0]) / (marks.at(-1) - marks[0]) * H;
   dots = [];
   // подписи у концов линий не должны наезжать друг на друга
   const tags = g.lines.map((l, i) => ({ i, v: l.list.at(-1).v, y: y(l.list.at(-1).v), x: place(l.list, W - L - R, H, time, [0, 1]).at(-1)[0] + L + 11 })).sort((a, b) => a.y - b.y);
@@ -574,7 +581,7 @@ function chart(g) {
     return `<path d="${path(at)}" stroke="${tone(i)}"/>${at.map(([a, b], n) => many && n < at.length - 1 ? '' : `<circle cx="${a.toFixed(1)}" cy="${b.toFixed(1)}" r="4.5" ${i ? `fill="#1a1a1f" stroke="${tone(i)}"` : `fill="${tone(i)}" stroke="#1a1a1f"`}/>`).join('')}`;
   }).reverse().join('');
   const days = [...new Set([all.find(p => p.t === time[0]).day, all.find(p => p.t === time[1]).day])];
-  return `<svg id="chart" width="${W}" height="${T + H + 30}" viewBox="0 0 ${W} ${T + H + 30}" role="img" aria-label="График: ${g.lines.map(l => `по ${l.lo}–${l.hi} раз от ${kg(l.list[0].v)} до ${kg(l.list.at(-1).v)} ${body ? 'повторов' : 'кг'}`).join(', ')}">
+  return `<svg id="chart" width="${W}" height="${T + H + 30}" viewBox="0 0 ${W} ${T + H + 30}" role="img" aria-label="График: ${g.lines.map(l => `по ${l.lo}–${l.hi} раз от ${kg(l.list[0].v)} до ${kg(l.list.at(-1).v)} ${body ? plural(l.list.at(-1).v, 'повтора', 'повторов', 'повторов') : 'кг'}`).join(', ')}">
     ${marks.map(v => `<path class="grid" d="M${L} ${y(v).toFixed(1)}H${W - R}"/><text x="0" y="${(y(v) + 5).toFixed(1)}">${kg(v)}</text>`).join('')}
     <path class="pin" id="pin" d=""/>${lines}<circle id="spot" r="0"/>
     ${tags.map(t => `<text class="${t.i ? 'b' : 'a'}" x="${t.x.toFixed(1)}" y="${(t.y - over + 6).toFixed(1)}">${kg(t.v)}</text>`).join('')}
@@ -607,7 +614,11 @@ function point(e) {
   $('#read').innerHTML = `<span>${dmy(d.p.day)}</span><span class="v">${said(ui.id, d.p.sets)}</span>`;
 }
 for (const type of ['pointerdown', 'pointermove']) document.addEventListener(type, point);
-addEventListener('resize', () => ui.view === 'grow' && grow());
+let wide = innerWidth; // высота на iPhone меняется при каждой прокрутке, график от неё не зависит
+addEventListener('resize', () => {
+  if (ui.view === 'grow' && innerWidth !== wide) grow();
+  wide = innerWidth;
+});
 
 // --- шторки ---
 
@@ -736,7 +747,12 @@ const DO = {
     swap();
   },
   back: () => history.back(),
-  me: () => show('me'),
+  me: () => { ui.rear = false; show('me'); },
+  turn: () => {
+    ui.rear = !ui.rear;
+    $('.me .body').classList.toggle('rear', ui.rear);
+    $('.turn span').textContent = ui.rear ? 'Спереди' : 'Сзади';
+  },
   lifted: () => show('lifted'),
   grows() {
     if (sheet.open) sheet.close();
@@ -899,7 +915,7 @@ document.addEventListener('keydown', e => field(e) && e.key === 'Enter' && e.tar
 
 document.addEventListener('click', e => {
   if (e.target === sheet) return sheet.close(); // мимо шторки
-  const b = e.target.closest('button'), d = b?.dataset;
+  const b = e.target.closest('button, .body'), d = b?.dataset; // фигура в «Прокачке» поворачивается и по нажатию на неё
   if (!d) return;
   if (document.activeElement.matches?.('#kg, #reps')) document.activeElement.blur(); // на iPhone кнопка сама не убирает клавиатуру
   if (b.id === 'go' && performance.now() - wrote < 450) return;
