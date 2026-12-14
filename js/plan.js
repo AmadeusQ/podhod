@@ -89,7 +89,7 @@ export const DAYS = {
   mon: {
     tab: 'Пн', name: 'Понедельник', at: 0, title: 'Грудь и бицепс', hero: { S: 'pec-deck', V: 'cable-crossover' },
     S: [row('bench-press', 4, 3, 5), row('incline-dumbbell-press', 3, 6, 8), row('pec-deck', 3, 10, 12), row('incline-dumbbell-curl', 3, 6, 8), row('lateral-raises', 3, 12, 15), row('cable-crunch', 3, 10, 12), row('hammer-curls', 3, 10, 12)],
-    V: [row('bench-press', 4, 8, 10), row('plate-loaded-incline-chest-press', 3, 10, 12), row('cable-crossover', 3, 12, 15), row('preacher-curl', 3, 10, 12), row('machine-lateral-raise', 3, 15, 20), row('hanging-leg-raise', 3, 10, 15), row('cable-curl', 3, 12, 15)],
+    V: [row('bench-press', 4, 8, 10), row('plate-loaded-incline-chest-press', 3, 10, 12), row('cable-crossover', 3, 12, 15), row('preacher-curl', 3, 10, 12), row('machine-lateral-raise', 3, 15, 20), row('hanging-leg-raise', 3, 10, 15), row('hammer-curls', 3, 12, 15)],
   },
   wed: {
     tab: 'Ср', name: 'Среда', at: 2, title: 'Спина и трицепс', hero: { S: 'machine-row', V: 'machine-high-row' },
