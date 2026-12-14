@@ -311,8 +311,8 @@ export function quests(list, week) {
   const i = Math.round((utc(week) - utc(START)) / 6048e5), turn = n => ((i % n) + n) % n;
   const old = list.filter(x => x.k < week), own = list.filter(x => x.k.startsWith(week));
   const sum = (a, f) => a.reduce((n, x) => n + x[f], 0);
-  // одна из трёх самых отстающих, на которую в эту неделю можно сделать больше обязательного
-  const weak = Object.keys(GROUPS).map(g => ({ ...supply(week, g), had: total(old, g) })).filter(g => g.more).sort((a, b) => a.had - b.had || a.must - b.must)[turn(3)];
+  // одна из трёх самых отстающих, на которую в эту неделю можно сделать больше обязательного; поясницу заданиями не подгоняем
+  const weak = Object.keys(GROUPS).filter(g => g !== 'lowback').map(g => ({ ...supply(week, g), had: total(old, g) })).filter(g => g.more).sort((a, b) => a.had - b.had || a.must - b.must)[turn(3)];
   // сколько просить: столько же, сколько обычно выходило за последние четыре недели с тренировками
   const weeks = [...new Set(old.map(x => x.k.slice(0, 10)))].slice(-4);
   const usual = (f, lo, hi, start) => (weeks.length < 2 ? start : Math.min(hi, Math.max(lo, Math.round(sum(old.filter(x => weeks.includes(x.k.slice(0, 10))), f) / weeks.length))));

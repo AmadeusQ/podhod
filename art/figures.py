@@ -3,7 +3,8 @@
 python -I art/figures.py [id ...]      нужны pillow, numpy, scipy
   art/source/<id>-<start|end>.webp     исходники (CC0, github.com/hitmanrepo/open-exercise-illustrations)
   art/marks.json                       контуры мышц в пикселях исходника
-  art/shapes.json                      контуры тренажёров, которые не отличить от фона: keep оставить, drop убрать
+  art/shapes.json                      контуры тренажёров, которые не отличить от фона: keep оставить, drop убрать;
+                                       solid тень на теле, которую чистка края принимает за кайму
   img/exercises/<id>-<start|end>.webp  результат: прозрачный фон, у start и end одна и та же рамка
 
 Мышцы: main главная, насыщенная, ярче всего в середине брюшка; help помогающие, бледные;
@@ -21,6 +22,7 @@ SRC, OUT = ROOT / 'art/source', ROOT / 'img/exercises'
 COLORS = {
     'chest': '#ff2a26', 'shoulders': '#a94bff', 'back': '#1486ff', 'biceps': '#ffbe0b', 'triceps': '#ff7411',
     'forearms': '#ff5fa2', 'abs': '#10cfe6', 'glutes': '#ff2fc0', 'quads': '#5a5cff', 'hamstrings': '#9be01f', 'calves': '#18dc9a',
+    'lowback': '#0aa5a2',
 }
 SS = 3  # сглаживание краёв
 SIDE = 760  # предел стороны готовой картинки
@@ -198,7 +200,9 @@ def figure(name, marks, shapes):
     al = a[..., None]
     col = np.where(al < .999, np.clip((col - (1 - al) * bg[..., None]) / np.maximum(al, .05), 0, 1), col)  # из края вычтен фон
     t = np.clip((col.max(2, keepdims=True) - .3) / .35, 0, 1)
-    return rim(np.dstack([np.clip(col * (1 + .15 * t) + .012 * (1 - t), 0, 1), a]), nd.median_filter(rgb.max(2), 3))
+    p = rim(np.dstack([np.clip(col * (1 + .15 * t) + .012 * (1 - t), 0, 1), a]), nd.median_filter(rgb.max(2), 3))
+    p[..., 3] = np.maximum(p[..., 3], area((rgb.shape[1], rgb.shape[0]), shapes.get('solid', [])))
+    return p
 
 
 def disk(r):

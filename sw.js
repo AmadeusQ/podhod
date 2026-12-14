@@ -1,14 +1,14 @@
 // Работа без интернета: приложение и картинки лежат в телефоне.
 // APP, PICS и FILES (файл и отпечаток его содержимого) заполняет tools/stamp.js, руками не править.
-const APP = 'podhod-app-cc47cd3b03';
-const PICS = 'podhod-pics-f79db6aae9';
+const APP = 'podhod-app-57b6f35e6c';
+const PICS = 'podhod-pics-8d9c02d9fa';
 const FILES = {
  "./": "f8b6359f9006",
  "app.css": "930704909872",
  "manifest.webmanifest": "8b68a6aae3f4",
- "js/app.js": "5597d384b1be",
- "js/logic.js": "b02f2db480ae",
- "js/plan.js": "aabf6199ca4b",
+ "js/app.js": "bd50c12212ad",
+ "js/logic.js": "53ed70e9beab",
+ "js/plan.js": "ceca4b4f2070",
  "js/store.js": "773dab97312d",
  "icons/icon-180.png": "f3079709e3d1",
  "icons/icon-192.png": "09d8049c173a",
@@ -28,11 +28,16 @@ const FILES = {
  "img/body/rear-forearms.webp": "68434a9ce3bd",
  "img/body/rear-glutes.webp": "cf0192ef770b",
  "img/body/rear-hamstrings.webp": "c6616f76e43b",
+ "img/body/rear-lowback.webp": "67b1725c0ce8",
  "img/body/rear-shoulders.webp": "ce5906ee2fb4",
  "img/body/rear-triceps.webp": "7230f3a04aab",
  "img/body/shoulders.webp": "096e4f8eb1d5",
+ "img/exercises/back-extensions-end.webp": "6fe00034bced",
+ "img/exercises/back-extensions-start.webp": "cfbb7d97d29e",
  "img/exercises/bench-press-end.webp": "87a1735da429",
  "img/exercises/bench-press-start.webp": "a7af589143a4",
+ "img/exercises/bird-dog-end.webp": "8b3b738749f3",
+ "img/exercises/bird-dog-start.webp": "b86061c51ae7",
  "img/exercises/cable-crossover-end.webp": "0cf0e150263a",
  "img/exercises/cable-crossover-start.webp": "146d9b95ac08",
  "img/exercises/cable-crunch-end.webp": "138e3164a532",

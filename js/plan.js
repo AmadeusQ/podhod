@@ -12,6 +12,7 @@ export const TYPES = {
 export const GROUPS = {
   chest: { name: 'Грудь', color: '#ff4a3d', ink: '#fff' },
   back: { name: 'Спина', color: '#2f86ff', ink: '#fff' },
+  lowback: { name: 'Поясница', color: '#0e9090', ink: '#fff' },
   shoulders: { name: 'Плечи', color: '#a561ff', ink: '#fff' },
   quads: { name: 'Квадрицепс', color: '#6668ff', ink: '#fff' },
   glutes: { name: 'Ягодицы', color: '#ee48be', ink: '#fff' },
@@ -41,6 +42,10 @@ export const EX = {
   'close-grip-lat-pulldown': ex('Тяга сверху узким хватом', 'back', 'down', 'machine', 2.5, 35),
   'straight-arm-pulldown': ex('Тяга прямыми руками', 'back', 'iso', 'machine', 2.5, 20),
   'pull-up': ex('Подтягивания', 'back', 'down', 'body', 0, 0),
+
+  // поясницу качаем только без веса и не тягами: штанга и наклоны нагружают позвоночник
+  'back-extensions': ex('Разгибания спины', 'lowback', 'ext', 'body', 0, 0),
+  'bird-dog': ex('Птица-собака', 'lowback', 'floor', 'body', 0, 0),
 
   'lateral-raises': ex('Гантели в стороны', 'shoulders', 'side', 'db', 1, 6),
   'machine-lateral-raise': ex('Руки в стороны в тренажёре', 'shoulders', 'side', 'machine', 2.5, 15),
@@ -104,7 +109,7 @@ export const DAYS = {
   // Лёгкий день одинаковый в обе недели, у него своя история весов (тип X).
   extra: {
     tab: 'Доп.', name: 'Дополнительный день', at: null, title: 'Лёгкий день', hero: { X: 'lateral-raises' },
-    X: [row('lateral-raises', 3, 12, 15), row('reverse-pec-deck', 3, 12, 15), row('hammer-curls', 3, 12, 15), row('tricep-pushdowns', 3, 12, 15), row('seated-leg-curl', 3, 12, 15), row('seated-calf-raise-machine', 3, 15, 20), row('machine-abdominal-crunch', 3, 12, 15)],
+    X: [row('lateral-raises', 3, 12, 15), row('reverse-pec-deck', 3, 12, 15), row('hammer-curls', 3, 12, 15), row('tricep-pushdowns', 3, 12, 15), row('seated-leg-curl', 3, 12, 15), row('seated-calf-raise-machine', 3, 15, 20), row('back-extensions', 3, 12, 15), row('machine-abdominal-crunch', 3, 12, 15)],
   },
 };
 export const DAY_IDS = ['mon', 'wed', 'fri', 'extra'];
@@ -115,6 +120,12 @@ export const THINGS = [
   [420, 'космическая станция МКС'], [575, 'Аэробус A380'], [810, 'самый большой БелАЗ'], [1420, 'ракета Falcon Heavy'], [2000, 'космический шаттл'], [2900, 'лунная ракета «Сатурн-5»'], [7300, 'Эйфелева башня'],
 ];
 
+// Короткий совет в «Технике», где без него легко ошибиться.
+export const TIPS = {
+  'back-extensions': 'Поднимайся плавно, пока тело не станет прямым, дальше не прогибайся. Вес не нужен.',
+  'bird-dog': 'Вытяни правую руку и левую ногу, потом наоборот. Вместе это один повтор. Поясницу не прогибай.',
+};
+
 // Как искать видео, если короткое название из приложения для поиска не подходит.
 export const FIND = {
   'plate-loaded-incline-chest-press': 'жим вверх в хаммере на верх груди',
@@ -122,6 +133,8 @@ export const FIND = {
   'machine-high-row': 'рычажная тяга сверху в хаммере',
   'close-grip-lat-pulldown': 'тяга верхнего блока узким параллельным хватом',
   'straight-arm-pulldown': 'пуловер на блоке прямыми руками стоя',
+  'back-extensions': 'гиперэкстензия разгибание спины на наклонной скамье',
+  'bird-dog': 'упражнение птица-собака на четвереньках',
   'lateral-raises': 'махи гантелями в стороны',
   'machine-lateral-raise': 'махи в стороны в тренажёре на средние дельты',
   'reverse-pec-deck': 'обратная бабочка на задние дельты',

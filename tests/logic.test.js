@@ -35,7 +35,7 @@ test('неделя начинается в понедельник, воскре�
   assert.equal(mondayOf(at('2027-01-01')), V2);
 });
 
-test('план: 6 обязательных и 1 по желанию, все 11 групп за три основных дня, ничего не повторяется', () => {
+test('план: 6 обязательных и 1 по желанию, все группы за три основных дня, поясница только в лёгкий', () => {
   for (const type of ['S', 'V']) {
     const groups = new Set();
     for (const day of ['mon', 'wed', 'fri']) {
@@ -45,8 +45,11 @@ test('план: 6 обязательных и 1 по желанию, все 11 �
       rows.slice(0, 6).forEach(r => groups.add(EX[r.id].group));
       assert.ok(rows.every(r => r.lo < r.hi && r.sets >= 3));
     }
-    assert.deepEqual([...groups].sort(), Object.keys(GROUPS).sort());
+    assert.deepEqual([...groups].sort(), Object.keys(GROUPS).filter(g => g !== 'lowback').sort());
   }
+  const light = DAYS.extra.X.map(r => EX[r.id]), low = light.findIndex(e => e.group === 'lowback');
+  assert.ok(low >= 0 && low < light.length - 1); // обязательная, а не «если есть время»
+  for (const e of Object.values(EX)) if (e.group === 'lowback') assert.equal(e.kind, 'body');
 });
 
 test('у каждого упражнения есть обе картинки и нет лишних', () => {
@@ -461,4 +464,16 @@ test('история: нулевой вес и строка, которой бо
   assert.ok(summary(data, '2026-12-28', 'mon').rows[0].record);
   assert.equal(history(data, 'bench-press').at(-1).record, true);
   assert.deepEqual(history(data, 'pec-deck').map(p => [p.lo, p.hi]), [[9, 12]]);
+});
+
+test('поясница копит уровень, но в задания недели не попадает', () => {
+  const data = empty();
+  for (const week of [V, S, V2]) {
+    log(data, week, 'extra', 6, '0x12 0x12 0x12');
+    assert.equal(item(data, week, 'extra', 6).id, 'back-extensions');
+    for (const now of [week, shift(week, 7), shift(week, 14)]) assert.ok(game(data, at(now)).quests.every(q => q.group !== 'lowback'));
+  }
+  assert.equal(game(data, at(V2)).muscles.find(m => m.group === 'lowback').sets, 9);
+  assert.deepEqual(options(workout(empty(), V, 'extra'), item(empty(), V, 'extra', 6)), ['bird-dog']);
+  assert.deepEqual(hint(data, '2027-01-04', 'extra', 6).reps, [13, 13, 13]);
 });

@@ -1,5 +1,5 @@
 // Экраны: главный, упражнение, итог, прокачка, рост веса и шторки. Данные и правила лежат в plan.js и logic.js.
-import { DAYS, DAY_IDS, EX, FIND, GROUPS, TYPES, counted } from './plan.js';
+import { DAYS, DAY_IDS, EX, FIND, GROUPS, TIPS, TYPES, counted } from './plan.js';
 import { beats, first, gain, game, grew, grown, growth, key, mondayOf, options, planType, shift, sid, stars, status, step, suggest, summary, today, weekType, weekday, workout } from './logic.js';
 import { copyFile, data, loadCopy, save } from './store.js';
 
@@ -398,7 +398,8 @@ function fin() {
   const { week, day } = ui, s = summary(data, week, day), type = planType(week, day), hero = DAYS[day].hero[type];
   paint(GROUPS[EX[hero].group]);
   const nb = t => t.replace(/ /g, '\u00a0');
-  const facts = [sets(s.sets), s.kg && (s.kg >= 1000 ? `${kg(Math.round(s.kg / 100) / 10)} т` : `${big(s.kg)} кг`), s.minutes && `${s.minutes} мин`].filter(Boolean).map(nb).join(', ');
+  // тонны вниз, как и в «Поднято»: после первой тренировки это одно и то же число
+  const facts = [sets(s.sets), s.kg && (s.kg >= 1000 ? `${kg(Math.floor(s.kg / 100) / 10)} т` : `${big(s.kg)} кг`), s.minutes && `${s.minutes} мин`].filter(Boolean).map(nb).join(', ');
   // на виду самый большой рекорд, остальные отмечены в списке
   const best = s.rows.filter(r => r.record).sort((a, b) => b.record.gain - a.record.gain)[0], rest = s.rows.filter(r => r !== best);
   const won = gain(data, week, day), top = won.muscles.filter(m => m.level > m.was)[0];
@@ -419,7 +420,7 @@ function fin() {
 
 // какие мышцы видно на фигуре спереди и сзади; широчайшую спереди видно только с краю
 const FRONT = ['back', 'chest', 'shoulders', 'biceps', 'forearms', 'abs', 'quads', 'calves'];
-const REAR = ['back', 'shoulders', 'triceps', 'forearms', 'glutes', 'hamstrings', 'calves'];
+const REAR = ['back', 'lowback', 'shoulders', 'triceps', 'forearms', 'glutes', 'hamstrings', 'calves'];
 /** Фигура: тело и слои мышц. style: вид слоя по группе и её номеру, null слой не нужен. */
 const man = (rear, style) => `<div class="man"><img src="img/body/${rear ? 'rear-' : ''}base.webp" alt="">${(rear ? REAR : FRONT).map((f, i) => [f, style(f, i)]).filter(([, s]) => s).map(([f, s]) => `<img class="on" src="img/body/${rear ? 'rear-' : ''}${f}.webp" alt="" style="${s}">`).join('')}</div>`;
 
@@ -640,7 +641,7 @@ function tech() {
   const q = encodeURIComponent(`${FIND[x.id] || EX[x.id].name} техника`), shot = (f, t) => `<figure><img src="${img(x.id, f)}" alt=""><figcaption>${t}</figcaption></figure>`;
   drawer(`<h2 id="sheet-title">${name(x.id)}</h2>
     <div class="steps">${shot('start', 'Начало')}${shot('end', 'Конец')}</div>
-    ${counted(x.id) ? `<p>Как записывать: ${lower(counted(x.id))}.</p>` : ''}
+    ${counted(x.id) ? `<p>Как записывать: ${lower(counted(x.id))}.</p>` : ''}${TIPS[x.id] ? `<p>${TIPS[x.id]}</p>` : ''}
     <a class="act" href="https://www.youtube.com/results?search_query=${q}" target="_blank" rel="noopener noreferrer">${icon('video', 22)}<span>Видео с техникой<small>Откроется поиск на YouTube, нужен интернет</small></span></a>`);
 }
 function swap() {
