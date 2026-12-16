@@ -12,11 +12,13 @@ export const mondayOf = d => shift(key(d), -weekday(d));
 export const weekType = week => (((utc(week) - utc(START)) / 6048e5) % 2 === 0 ? 'V' : 'S');
 export const planType = (week, day) => (day === 'extra' ? 'X' : weekType(week));
 
-// --- записи. sessions: { 'неделя/день': { order?, swaps?, end?, from?, to?, slots: { номер: { id, sets: [[вес, повторы] | null] } } } }
+// --- записи. sessions: { 'неделя/день': { order?, swaps?, end?, from?, to?, slots: { номер: { id, sets: [[вес, повторы] | 0 | null] } } } }
+// подход 0 пропущен: его не делали, но и ждать его не надо
 // order порядок, swaps замены только на этот раз, end закончена вручную, from и to время первого и последнего подхода ---
 
 export const sid = (week, day) => `${week}/${day}`;
 const filled = slot => (slot?.sets || []).filter(Boolean);
+const skipped = slot => (slot?.sets || []).filter(v => v === 0).length;
 const begun = s => Object.values(s?.slots || {}).some(x => filled(x).length);
 /** Самая ранняя тренировка с записями: 'неделя/день'. */
 export const first = data => Object.keys(data.sessions).filter(k => begun(data.sessions[k])).sort()[0];
@@ -29,10 +31,10 @@ export function workout(data, week, day) {
   const order = s?.order || rows.map((_, i) => i);
   return order.map(slot => {
     const rec = s?.slots?.[slot];
-    const done = filled(rec).length;
-    const id = done ? rec.id : s?.swaps?.[slot] || data.swaps[`${day}.${type}.${slot}`] || rows[slot].id;
+    const done = filled(rec).length, skip = skipped(rec);
+    const id = done || skip ? rec.id : s?.swaps?.[slot] || data.swaps[`${day}.${type}.${slot}`] || rows[slot].id;
     const sets = Math.max(rows[slot].sets, rec?.sets?.length || 0);
-    return { ...rows[slot], id, sets, slot, type, done, list: Array.from({ length: sets }, (_, i) => (done && rec.sets[i]) || null), full: done >= rows[slot].sets, extra: slot === rows.length - 1 };
+    return { ...rows[slot], id, sets, slot, type, done, skip, list: Array.from({ length: sets }, (_, i) => (done || skip ? rec.sets[i] ?? null : null)), full: done + skip >= rows[slot].sets, extra: slot === rows.length - 1 };
   });
 }
 
@@ -270,7 +272,7 @@ function diary(data) {
     }
     const sets = {}, slots = Object.values(s.slots).filter(x => EX[x.id] && filled(x).length);
     for (const x of slots) sets[EX[x.id].group] = (sets[EX[x.id].group] || 0) + filled(x).length;
-    return { k, ...dated(k, s), sets, kg: tonnage(slots.map(x => ({ id: x.id, list: x.sets }))), real: !!s.end || slots.length >= 3, up: rows.filter(x => grown(x) !== null).length, records, spare: rows.filter(x => x.extra && x.full).length };
+    return { k, ...dated(k, s), sets, kg: tonnage(slots.map(x => ({ id: x.id, list: x.sets }))), real: !!s.end || slots.length >= 3, up: rows.filter(x => grown(x) !== null).length, records, spare: rows.filter(x => x.extra && x.done >= x.sets).length };
   }).sort((a, b) => a.t - b.t || (a.k < b.k ? -1 : 1));
 }
 const total = (list, group) => list.reduce((n, x) => n + (x.sets[group] || 0), 0);
@@ -378,8 +380,8 @@ export function clean(raw) {
     const slots = {};
     for (const [i, slot] of Object.entries(s.slots)) {
       if (!rows[i] || !EX[slot?.id] || !Array.isArray(slot.sets)) continue;
-      const sets = slot.sets.slice(0, 12).map(x => (Array.isArray(x) && x.length === 2 && x.every(v => Number.isFinite(v) && v >= 0 && v < 1000) ? [+x[0], +x[1]] : null));
-      if (sets.some(Boolean)) slots[i] = { id: slot.id, sets };
+      const sets = slot.sets.slice(0, 12).map(x => (x === 0 ? 0 : Array.isArray(x) && x.length === 2 && x.every(v => Number.isFinite(v) && v >= 0 && v < 1000) ? [+x[0], +x[1]] : null));
+      if (sets.some(v => v !== null)) slots[i] = { id: slot.id, sets };
     }
     if (Object.keys(slots).length) out.sessions[k] = { slots, ...(s.end && { end: true }), ...(Number.isFinite(s.from) && Number.isFinite(s.to) && { from: s.from, to: s.to }) };
   }

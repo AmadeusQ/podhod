@@ -108,6 +108,8 @@ svg { display: block; fill: none; stroke: currentColor; stroke-width: 2.2; strok
 .chips button::before { content: ''; position: absolute; z-index: -1; inset: 4px 3px; border-radius: 50%; background: var(--card2); }
 .chips .ok { color: var(--ink); }
 .chips .ok::before { background: var(--c); }
+.chips .skip { text-decoration: line-through; text-decoration-thickness: 2px; }
+.chips .skip::before { background: none; box-shadow: inset 0 0 0 2px var(--card2); }
 .chips .on { color: #0b0b0e; }
 .chips .on::before { background: var(--text); }
 .chips svg { stroke-width: 2.6; }
@@ -131,6 +133,7 @@ svg { display: block; fill: none; stroke: currentColor; stroke-width: 2.2; strok
 .rows button + button { border-top: 1px solid var(--card2); }
 .rows span { color: var(--mute); width: 104px; }
 .rows b { font-weight: 500; white-space: nowrap; }
+.rows b.off { color: var(--mute); }
 .rows small { margin-left: auto; font-size: 15px; color: var(--mute); }
 .won { position: relative; z-index: 2; background: #0d2b22; color: #7fe3bf; border-radius: 26px; padding: 12px 18px; margin-bottom: 10px; font-size: 16px; text-wrap: balance; }
 .won b { font-weight: 600; color: var(--text); }

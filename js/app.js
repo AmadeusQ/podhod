@@ -127,7 +127,7 @@ let asked = false;
 function keep() {
   const k = sid(ui.week, ui.day), s = data.sessions[k];
   if (s) {
-    for (const [i, slot] of Object.entries(s.slots)) if (!slot.sets.some(Boolean)) delete s.slots[i];
+    for (const [i, slot] of Object.entries(s.slots)) if (!slot.sets.some(v => v !== null)) delete s.slots[i];
     if (s.swaps && !Object.keys(s.swaps).length) delete s.swaps;
     if (!Object.keys(s.slots).length) {
       delete s.from;
@@ -244,7 +244,7 @@ function home() {
     if (x.full) return icon('stop', 18);
     return EX[x.id].kind === 'body' ? '' : `<b>${kg(suggest(data, week, day, x).w)}</b> кг`;
   };
-  const plan = x => (x.done ? said(x.id, x.list.filter(Boolean)) : `${sets(x.sets)} по ${x.lo}–${x.hi} раз${x.extra ? ', если\u00a0есть время' : ''}`);
+  const plan = x => (x.done ? said(x.id, x.list.filter(Boolean)) : x.skip ? 'Пропущено' : `${sets(x.sets)} по ${x.lo}–${x.hi} раз${x.extra ? ', если\u00a0есть время' : ''}`);
   const kind = weekType(week);
   const line = ui.weeks
     ? `<div class="week"><button data-week="-7" aria-label="Прошлая неделя">${icon('back')}</button><span>${span(week)}${day === 'extra' ? '' : `, ${TYPES[kind].name} неделя`}</span><button data-week="7" aria-label="Следующая неделя">${icon('fwd')}</button></div>`
@@ -271,6 +271,7 @@ function home() {
 
 /** Что сделать в этом подходе: сколько раз, сколько было в прошлый раз и какая цель сегодня. */
 function hintText(i) {
+  if (x.list[i] === 0) return 'Подход пропущен. Если всё-таки сделал, запиши его';
   if (x.list[i]) return 'Подход записан, можно исправить';
   const body = EX[x.id].kind === 'body', { w } = values(x, i, hint), need = `Нужно ${x.lo}–${x.hi} раз`;
   if (hint.why === 'first') return `${need}. ${body ? 'Делай, пока останется' : 'Возьми вес, с которым останется'} сил ещё на 1–2 повтора`;
@@ -351,10 +352,10 @@ function next(list) {
 
 /** Показывает нужный подход, а когда записаны все, их список. */
 function refresh() {
-  const body = EX[x.id].kind === 'body', all = x.list.every(Boolean) && !ui.pick, v = values(x, ui.set, hint);
+  const body = EX[x.id].kind === 'body', all = x.list.every(s => s !== null) && !ui.pick, v = values(x, ui.set, hint);
   $('.ex').classList.toggle('all', all);
   $('#now').textContent = all ? 'Всё сделано' : `Подход ${ui.set + 1} из ${x.list.length}`;
-  $('#sets').innerHTML = x.list.map((s, i) => `<button data-set="${i}" class="${s ? 'ok' : ''}${i === ui.set && !all ? ' on' : ''}" aria-label="Подход ${i + 1}${s ? `, записан: ${said(x.id, [s])}` : ''}">${s ? icon('stop', 17) : i + 1}</button>`).join('');
+  $('#sets').innerHTML = x.list.map((s, i) => `<button data-set="${i}" class="${s ? 'ok' : s === 0 ? 'skip' : ''}${i === ui.set && !all ? ' on' : ''}" aria-label="Подход ${i + 1}${s ? `, записан: ${said(x.id, [s])}` : s === 0 ? ', пропущен' : ''}">${s ? icon('stop', 17) : i + 1}</button>`).join('');
   $('#prev').innerHTML = hintText(ui.set);
   for (const [id, n] of [['#kg', v.w], ['#reps', v.r]]) {
     const field = $(id);
@@ -364,7 +365,7 @@ function refresh() {
   }
   $('#reps').closest('p').querySelector('i').textContent = times(v.r);
   const up = grown(x);
-  $('#rows').innerHTML = all ? x.list.map((s, i) => `<button data-set="${i}"><span>Подход ${i + 1}</span><b>${said(x.id, [s])}${body ? ` ${times(s[1])}` : ''}</b><small>Изменить</small></button>`).join('') : '';
+  $('#rows').innerHTML = all ? x.list.map((s, i) => `<button data-set="${i}"><span>Подход ${i + 1}</span><b${s ? '' : ' class="off"'}>${s ? `${said(x.id, [s])}${body ? ` ${times(s[1])}` : ''}` : 'Пропущен'}</b><small>Изменить</small></button>`).join('') : '';
   $('#won').innerHTML = !all || up === null ? '' : body ? 'Все повторы сделаны, в\u00a0следующий раз на\u00a0один больше' : `Все повторы сделаны, в\u00a0следующий раз <b>${kg(up)}\u00a0кг</b>`;
   buttons(all);
 }
@@ -384,7 +385,8 @@ function buttons(all) {
   if (!all) {
     const s = x.list[ui.set];
     set('#go', s ? 'ok' : 'done', s ? 'Готово' : `Записать подход ${ui.set + 1}`);
-    set('#quiet', 'undo', s ? 'Стереть этот подход' : '');
+    if (s === 0) set('#quiet', 'undo', 'Не пропускать');
+    else set('#quiet', s ? 'undo' : 'skip', s ? 'Стереть этот подход' : 'Пропустить подход');
     return;
   }
   if (ready || !then) set('#go', 'fin', 'Закончить тренировку');
@@ -631,7 +633,7 @@ function drawer(html) {
 const act = (what, ic, title, sub, off = false) => `<button class="act" data-do="${what}"${off ? ' disabled' : ''}>${icon(ic, 22)}<span>${title}<small>${sub}</small></span></button>`;
 
 function more() {
-  const left = x.list.filter(s => !s).length, seen = growth(data, x.id).list.length;
+  const left = x.list.filter(s => s === null).length, seen = growth(data, x.id).list.length;
   drawer(`<h2 id="sheet-title">${name(x.id)}</h2>
     ${act('all', 'stop', left < x.list.length ? 'Записать оставшиеся подходы' : 'Записать все подходы сразу', 'С весом и повторами, которые предложены', !left)}
     ${act('grow', 'chart', EX[x.id].kind === 'body' ? 'Рост повторов' : 'Рост веса', seen ? 'График и все прошлые записи' : 'Появится после первой записи', !seen)}
@@ -726,7 +728,7 @@ const DO = {
   },
   menu, more, howto, tech,
   swap() {
-    if (x.done) return toast('Чтобы заменить упражнение, сначала сотри записанные подходы');
+    if (x.done || x.skip) return toast('Чтобы заменить упражнение, сначала сотри записанные подходы');
     ui.once = true;
     swap();
   },
@@ -788,7 +790,7 @@ const DO = {
   },
   all() {
     sheet.close();
-    const todo = x.list.map((s, i) => [i, values(x, i, hint)]).filter(([i]) => !x.list[i]), { from, to } = session();
+    const todo = x.list.map((s, i) => [i, values(x, i, hint)]).filter(([i]) => x.list[i] === null), { from, to } = session();
     bulk = { sets: todo.map(([i]) => i), set: ui.set, draft: structuredClone(ui.draft[draftKey(x)]), from, to };
     for (const [i, v] of todo) put(x, i, [v.w, v.r]);
     keep();
@@ -812,8 +814,23 @@ const DO = {
     refresh();
     hush();
   },
+  /** Подход не делали: он больше не ждёт, а прибавки веса в следующий раз не будет. */
+  skip() {
+    put(x, ui.set, 0);
+    keep();
+    tick();
+    wrote = performance.now();
+    DO.ok();
+  },
   undo() {
     $('.rec')?.remove();
+    if (x.list[ui.set] === 0) {
+      put(x, ui.set, null);
+      keep();
+      x = item();
+      ui.pick = false;
+      return refresh();
+    }
     const [w, r] = x.list[ui.set];
     put(x, ui.set, null);
     delete session().end;
@@ -930,7 +947,7 @@ document.addEventListener('click', e => {
   else if (d.add || d.rep) held ? (held = false) : press(d);
   else if (d.set) {
     ui.set = +d.set;
-    ui.pick = !!x.list[ui.set];
+    ui.pick = x.list[ui.set] !== null;
     refresh();
   }
 });

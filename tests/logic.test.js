@@ -477,3 +477,20 @@ test('поясница копит уровень, но в задания нед�
   assert.deepEqual(options(workout(empty(), V, 'extra'), item(empty(), V, 'extra', 6)), ['bird-dog']);
   assert.deepEqual(hint(data, '2027-01-04', 'extra', 6).reps, [13, 13, 13]);
 });
+
+test('пропущенный подход: упражнение закрыто, но прибавки нет, в итог и в копию идёт как пропуск', () => {
+  const data = log(empty(), V, 'mon', 0, '60x10 60x10 60x10');
+  data.sessions[sid(V, 'mon')].slots[0].sets.push(0);
+  const x = item(data, V, 'mon', 0);
+  assert.deepEqual([x.done, x.skip, x.full, x.list[3]], [3, 1, true, 0]);
+  assert.equal(summary(data, V, 'mon').rows[0].next, null);
+  assert.equal(summary(data, V, 'mon').rows[0].sets.length, 3);
+  assert.equal(hint(data, V2, 'mon', 0).w, 60);
+  const back = clean({ app: 'podhod', data: { sessions: data.sessions } });
+  assert.deepEqual(back.sessions[sid(V, 'mon')].slots[0].sets, [[60, 10], [60, 10], [60, 10], 0]);
+  // упражнение, где все подходы пропущены, тоже закрыто, но тренировку начатой не делает
+  const none = empty();
+  none.sessions[sid(V, 'mon')] = { slots: { 0: { id: 'bench-press', sets: [0, 0, 0, 0] } } };
+  assert.equal(item(none, V, 'mon', 0).full, true);
+  assert.equal(status(none, V, 'mon'), 'none');
+});
